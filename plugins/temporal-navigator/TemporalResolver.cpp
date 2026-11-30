@@ -17,6 +17,7 @@
 
 #include <algorithm>
 
+#include <sen/SenRelationViews.h>
 #include <sen/SenOntoTemporal.h>
 #include <sen/SenTimeAttributes.h>
 
@@ -112,7 +113,7 @@ FindTimedFiles(std::vector<entry_ref>* refs, size_t limit)
 			continue;
 		entry_ref ref;
 		while (query.GetNextRef(&ref) == B_OK && refs->size() < limit) {
-			if (!InTrash(ref))
+			if (!InTrash(ref) && !sen::views::IsInRelationViews(ref))
 				refs->push_back(ref);
 		}
 	}

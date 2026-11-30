@@ -19,6 +19,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenList.h>
+#include <sen/SenRelationViews.h>
 #include <sen/SenTrash.h>
 #include <spdlog/spdlog.h>
 
@@ -346,7 +347,7 @@ FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* found)
 		while (query.GetNextRef(&hit) == B_OK) {
 			if (hit.device == near.device && hit.directory == near.directory && BString(hit.name) == near.name)
 				continue;		// the paper itself
-			if (sen::trash::IsInTrash(hit))
+			if (sen::trash::IsInTrash(hit) || sen::views::IsInRelationViews(hit))
 				continue;		// (a paper that was thrown away is not the paper)
 			*found = hit;
 			return true;

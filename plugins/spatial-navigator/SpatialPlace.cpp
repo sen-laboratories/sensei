@@ -12,6 +12,7 @@
 #include <VolumeRoster.h>
 #include <fs_attr.h>
 
+#include <sen/SenRelationViews.h>
 #include <sen/SenOntoSpatial.h>
 
 #include "SpatialWikidata.h"
@@ -95,8 +96,10 @@ FindPlaceFiles(std::vector<entry_ref>* refs, size_t limit)
 		if (query.Fetch() != B_OK)
 			continue;
 		entry_ref ref;
-		while (query.GetNextRef(&ref) == B_OK && refs->size() < limit)
-			refs->push_back(ref);
+		while (query.GetNextRef(&ref) == B_OK && refs->size() < limit) {
+			if (!sen::views::IsInRelationViews(ref))	// (a placeholder of a relation view is no place)
+				refs->push_back(ref);
+		}
 	}
 	return B_OK;
 }
