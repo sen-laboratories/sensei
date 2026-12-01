@@ -27,6 +27,7 @@
 #include "../../common/ImageScale.h"
 #include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
+#include "PersonAccounts.h"
 #include "StatusStore.h"
 
 namespace robin {
@@ -67,7 +68,7 @@ PutList(BNode& node, const char* attribute, const std::vector<std::string>& valu
 	node.WriteAttr(attribute, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
 }
 
-/** whether the file is a person of the People application of Haiku (the stock type): the one whose attributes META:name and META:nickname the People window and its columns show */
+/** whether the file is a person of the People application of Haiku (the stock type): the one whose attribute META:name the People window and its columns show */
 bool
 IsStockPerson(BNode& node)
 {
@@ -118,10 +119,10 @@ ReadPerson(const entry_ref& file, PersonProfile* profile)
 		profile->givenName = str.String();
 	if (node.ReadAttrString(sen::onto::people::attr::kFamilyName, &str) == B_OK)
 		profile->familyName = str.String();
-	if (node.ReadAttrString(sen::onto::people::attr::kNickname, &str) == B_OK && !str.IsEmpty())
-		profile->nick = str.String();
-	else if (node.ReadAttrString(sen::onto::people::attr::kBeNickname, &str) == B_OK && !str.IsEmpty())
-		profile->nick = str.String();
+	// (the handle is the name of an account that the person holds; the Nickname, META:nickname, is a short name of the person and not searched for)
+	const std::vector<AccountInfo> accounts = ReadAccounts(file);
+	if (!accounts.empty())
+		profile->nick = accounts.front().name;
 
 	// Email: foaf:mbox or META:email
 	if (node.ReadAttrString(sen::onto::people::attr::kMbox, &str) == B_OK && !str.IsEmpty())
@@ -209,11 +210,18 @@ WritePerson(const entry_ref& file, const PersonProfile& profile, bool overwrite,
 	PutString(node, attr::kName, profile.name, overwrite || profile.replaceName);
 	PutString(node, attr::kGivenName, profile.givenName, overwrite || profile.replaceName);
 	PutString(node, attr::kFamilyName, profile.familyName, overwrite || profile.replaceName);
-	PutString(node, attr::kNickname, profile.nick, overwrite);
+	// the account that was found (or typed) is an Account of the person: a file of its own (name, service, page) that the person holds
+	if (!profile.nick.empty()) {
+		const AccountInfo account = DescribeAccount(profile.nick, profile.nickService);
+		bool held = false;
+		for (const AccountInfo& known : ReadAccounts(file))
+			held = held || SameAccountName(known.name, account.name);
+		if (!account.Empty() && !held)
+			HoldAccount(file, account);
+	}
 	// the files of the stock People application have their own attributes for them, which its window shows: filled beside ours (as the setting says: the contacts of People, or all people files)
 	if (settings.bePeople == "all" || (settings.bePeople == "legacy" && IsStockPerson(node))) {
 		MirrorBe(node, attr::kBeName, profile.name, profile.replaceName ? profile.previousName : std::string());
-		MirrorBe(node, attr::kBeNickname, profile.nick, std::string());
 	}
 	PutString(node, attr::kMbox, profile.mbox, overwrite);
 	PutString(node, attr::kHomepage, profile.homepage, overwrite);

@@ -46,7 +46,7 @@ struct Field {
 
 const Field kFields[] = {
 	{"photo", kBool, "Photo as the thumbnail", "Writes the photo into the file, with its source and license."},
-	{"be_people", kChoice, "Fill the attributes of People", "Contact name and Nickname (META:name, META:nickname), where they are empty."},
+	{"be_people", kChoice, "Fill the attributes of People", "Contact name (META:name), where it is empty."},
 	{"name_correction", kChoice, "When an account spells a name differently", "Ask: Enrich (Overwrite) corrects the name and renames the file."},
 	{"mastodon_servers", kList, "Mastodon servers to search", "Asked when a person is searched by name."},
 	{"photo_size", kNumber, "Size of the photo (pixels)", "The longer side; a larger photo is made smaller."},

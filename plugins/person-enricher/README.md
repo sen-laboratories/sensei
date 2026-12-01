@@ -11,8 +11,8 @@ SPDX-FileCopyrightText: 2026 SEN Labs e.U.
 </p>
 
 Robin enriches people and contacts (`entity/x-vnd.sen-labs.entity.person` and `application/x-person`) with what their own links and addresses lead to: a public photo, a short profile, the
-accounts they name, and their posts, from open services. What it goes by is what the file says: the **links** (`schema:sameAs`), the **homepage**, the **e-mail address**, and the **handle**
-(`foaf:nick`, with or without the `@`).
+accounts they name, and their posts, from open services. What it goes by is what the file says: the **links** (`schema:sameAs`), the **homepage**, the **e-mail address**, and the **accounts** that the person holds
+(the Account relation, see below; a handle of the form `@user@host` or a domain).
 
 A person that has a name or a handle but none of those is **searched for** (the *hunt*): Bluesky, the Fediverse (Mastodon), GitHub, Wikidata and ORCID are asked by the name and the handle, the
 answers are scored against everything that the file says (the name, the handle, a link, the place, the company), and the best one is taken if it is clearly the one. Otherwise a **dialog** shows
@@ -56,7 +56,7 @@ SenPersonEnricher --debug contact.person   # say what is asked
 
 1. **E-mail** (`foaf:mbox`, `META:email`): the address is made lower case and hashed with SHA-256 **on this computer**; the services get the hash, never the address. Libravatar (`seccdn.libravatar.org`),
    then Gravatar (`gravatar.com`, `api.gravatar.com`): the photo, and from the profile the job, the company, the place, the text and the accounts that the person verified there.
-2. **Accounts** (the links of `schema:sameAs`, and `@user@host` as the nickname):
+2. **Accounts** (the links of `schema:sameAs`, and the accounts that the person holds as `@user@host` or a domain):
    - **GitHub** (`github.com/<user>`): profile, photo, company, homepage.
    - **Fediverse** (`https://host/@user`, `@user@host`): WebFinger, then the actor (photo, text, outbox). ActivityPub is asked for with `Accept: application/activity+json`, as Mastodon wants; the
      outbox of Mastodon is only the collection, so the first page of it is asked for. Boosts and replies are not what the person says and are left out.
@@ -78,7 +78,7 @@ Robin fills only what the file does not have yet (`--wipe` replaces), with the e
 | `schema:worksFor` | schema.org | the company or organization |
 | `schema:homeLocation` | schema.org | where the person lives, as it says |
 | `vivo:orcidId` | VIVO | the ORCID iD of a researcher |
-| `foaf:nick` | FOAF | the **nickname** (the handle): a Fediverse handle `@user@server`, a Bluesky handle (a domain: `alice.bsky.social`, `sen-labs.org`), a GitHub login; written without a doubled `@` |
+| Account (`foaf:holdsAccount`) | FOAF | the **accounts** of the person on the net, not an attribute: each is a file of the type *Account* (`foaf:OnlineAccount`: `foaf:accountName` the handle, `foaf:accountServiceHomepage` the service as an IRI such as `https://bsky.app`, `foaf:accountProfilePage`) that the person holds by the relation *Account*. The file is beside the person (in the same folder of the Library) and is named after the person and the service, `Alice Smith (Bluesky)`; it has the icon of the service (the butterfly of Bluesky, the logo of its media kit, used as its trademark guidelines allow, https://bsky.social/about/support/trademarks), which the file manager and the Accounts row of Shoji show (an account at Matrix, an ID `@alice:matrix.org`, has the logo of Matrix from https://matrix.org/branding: *this logo is based on a trademark of The Matrix.org Foundation. Use of this logo does not imply endorsement or affiliation* (https://matrix.org); an account of the Fediverse has the logo of Mastodon, from https://joinmastodon.org/branding; X has its logo too, in black, from its brand toolkit, https://about.x.com/en/who-we-are/brand-toolkit: that page only asks to follow X's Trademark Guidelines, which link back to the same page and say nothing concrete; to be confirmed before a release, see sen-oni/README.md). A handle that the hunt finds (a Fediverse handle `@user@server`, a Bluesky handle (a domain: `alice.bsky.social`, `sen-labs.org`), a GitHub login) is made one, once; the Nickname (`META:nickname`) is another thing, a short name of the person, shared with the Contact of People, and is never written |
 | `dc:description` | Dublin Core | the text of the profile |
 | `foaf:homepage` | FOAF | the homepage |
 | `schema:sameAs` | schema.org | the links of the accounts (a list) |
@@ -88,9 +88,9 @@ Robin fills only what the file does not have yet (`--wipe` replaces), with the e
 
 The ontology is in `sen-oni` (`schema/sen-people.yaml`).
 
-**The attributes of the People application.** The legacy Person files of Haiku's People (`application/x-person`) have attributes of their own, `META:name` (*Contact name*) and `META:nickname` (*Nickname*), which the columns of the People window show.
-Robin writes the attributes above; the setting **Fill the attributes of People** (`be_people`: *legacy* by default, for the legacy Person files (x-person) only; *off*; *all* for every Person file, also the Person of SEN) puts the name and the nickname into
-those two as well, **where they are empty** (never replaced, except the old spelling of a name that you just agreed to correct).
+**The attributes of the People application.** The legacy Person files of Haiku's People (`application/x-person`) have attributes of their own, `META:name` (*Contact name*) and `META:nickname` (*Nickname*), which the columns of the People window show; the Person of SEN has the same *Nickname* (one attribute for both types, Robin does not write it).
+Robin writes the attributes above; the setting **Fill the attributes of People** (`be_people`: *legacy* by default, for the legacy Person files (x-person) only; *off*; *all* for every Person file, also the Person of SEN) puts the name into
+`META:name` as well, **where it is empty** (never replaced, except the old spelling of a name that you just agreed to correct).
 
 **A name that the account spells differently.** If the account of the person (Mastodon, GitHub, Gravatar, or the person that you chose) gives a name that is a variant of the one in the file (a letter or two, an accent:
 "Scot" for "Scott"), Robin asks whether that is a typo in the file: *Keep*, *Use "Scot Hacker"* (the name and the given and family name), or *Use and rename the file* (the file name is the *Real name* column of Tracker).
@@ -122,7 +122,7 @@ e-mail address) and **Homepage and feeds**. All are on by default; **drag a row*
 
 Robin asks every service that is on, in this order, for what it knows about the person:
 
-- a service the person has an **account** at (a link in `schema:sameAs`, a handle as nickname, an e-mail address, a homepage) is asked for that account;
+- a service the person has an **account** at (a link in `schema:sameAs`, an Account that the person holds, an e-mail address, a homepage) is asked for that account;
 - a service the person has **no account** at yet is searched for people of that name (the dialog *Choose a person*, as before; one that is clearly the one is taken, `--auto` takes nobody that the file does not confirm); what you choose
   goes into the links of the file, and from then on the account is asked directly.
 - **What an earlier service gave is not replaced by a later one** (the bio, the job, the company...), and what the file had before is never replaced (Enrich (Overwrite) does). The **photo** is the exception: the best

@@ -131,7 +131,7 @@ Mapped under `sen-oni/schema/sen-people.yaml`:
 | Attribute Name | Slot URI | Data Type | Editable | Searchable | Description |
 |---|---|---|---|---|---|
 | `foaf:name` | `foaf:name` | `CSTR` | Yes | Yes | Full display name |
-| `foaf:nick` | `foaf:nick` | `CSTR` | Yes | Yes | Nickname / handle |
+| Account (`foaf:holdsAccount`) | `foaf:accountName`, `foaf:accountServiceHomepage` | relation | Yes | Yes | the handle of an account is an Account file that the person holds (Nickname is `META:nickname`, never written) |
 | `foaf:mbox` | `foaf:mbox` | `CSTR` | Yes | Yes | E-mail address |
 | `foaf:homepage` | `foaf:homepage` | `CSTR` | Yes | No | Personal website or blog |
 | `schema:jobTitle` | `schema:jobTitle` | `CSTR` | Yes | Yes | Job title or current role |

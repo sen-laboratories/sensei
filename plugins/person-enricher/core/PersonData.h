@@ -27,7 +27,8 @@ struct PersonProfile {
 	bool		replaceName = false;	///< the user agreed to take `accountName`: it is written even if the file has a name
 	std::string givenName;
 	std::string familyName;
-	std::string nick;
+	std::string nick;				///< the name of an account of the person on a service (the handle): read from the Account that the person holds, and made one when the hunt finds it
+	std::string nickService;		///< the service of `nick` as the hunt names it (`github`, `bluesky`, `mastodon`); empty if the form of the handle tells
 	std::string mbox;
 	std::string phone;
 	std::string homepage;

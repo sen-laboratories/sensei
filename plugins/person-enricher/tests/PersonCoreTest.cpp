@@ -13,6 +13,8 @@
 #include "Sha256.h"
 #include "GravatarResolver.h"
 #include "Hunt.h"
+#include "AccountService.h"
+#include "ServiceIcons.h"
 #include "GitHubResolver.h"
 #include "FeedResolver.h"
 #include "FeedText.h"
@@ -497,6 +499,46 @@ main()
 			CHECK(Hunter::ParseHandle("  @alice  ").kind == Handle::kPlain && Hunter::ParseHandle("@alice").text == "alice");
 			CHECK(Hunter::ParseHandle("").kind == Handle::kNone && Hunter::ParseHandle("two words").kind == Handle::kNone && Hunter::ParseHandle("https://x.org/a").kind == Handle::kNone);
 			CHECK(Hunter::ParseHandle("a@b@c.example").kind == Handle::kNone && Hunter::ParseHandle("@nobody@").kind == Handle::kNone);
+
+			// accounts: the service follows from the form of the handle (a server of the Fediverse, a domain of Bluesky) or from the service that found it (GitHub)
+			{
+				using robin::DescribeAccount;
+				using robin::SameAccountName;
+				const robin::AccountInfo mastodon = DescribeAccount("@Alice@Mastodon.Social");
+				CHECK(mastodon.name == "Alice@mastodon.social" && mastodon.service == "https://mastodon.social" && mastodon.profile == "https://mastodon.social/@Alice");
+				const robin::AccountInfo bluesky = DescribeAccount("@alice.bsky.social");
+				CHECK(bluesky.name == "alice.bsky.social" && bluesky.service == "https://bsky.app" && bluesky.profile == "https://bsky.app/profile/alice.bsky.social");
+				CHECK(DescribeAccount("sen-labs.org").service == "https://bsky.app");
+				const robin::AccountInfo github = DescribeAccount("alice", "github");
+				CHECK(github.service == "https://github.com" && github.profile == "https://github.com/alice");
+				CHECK(DescribeAccount("alice").service.empty() && !DescribeAccount("alice").Empty());
+				CHECK(DescribeAccount("two words").Empty() && DescribeAccount("").Empty());
+				{
+					const robin::AccountInfo matrixAccount = DescribeAccount(" @Alice:Matrix.example.org ");
+					size_t matrixSize = 0;
+					CHECK(matrixAccount.name == "@Alice:Matrix.example.org" && matrixAccount.service == "https://matrix.org" && matrixAccount.kind == "matrix"
+						&& matrixAccount.profile == "https://matrix.to/#/@Alice:Matrix.example.org");
+					CHECK(robin::AccountIcon(matrixAccount, &matrixSize) != NULL && matrixSize > 200 && robin::ServiceLabel(matrixAccount.service) == std::string("Matrix"));
+					CHECK(DescribeAccount("@alice:localhost").Empty() || DescribeAccount("@alice:localhost").kind != "matrix");		// (a server has a dot)
+					CHECK(SameAccountName("@alice:matrix.org", "@ALICE:Matrix.org") && !SameAccountName("@alice:matrix.org", "alice@matrix.org") && !SameAccountName("@alice:matrix.org", "@bob:matrix.org"));
+				}
+				{
+					size_t size = 0;
+					const unsigned char* icon = robin::ServiceIcon("https://bsky.app", &size);
+					CHECK(icon != NULL && size > 100 && size < 2000 && icon[0] == 'n' && icon[1] == 'c' && icon[2] == 'i' && icon[3] == 'f');	// (HVIF: "ncif")
+					const unsigned char* x = robin::ServiceIcon("https://x.com", &size);
+					CHECK(x != NULL && size > 100 && size < 2000 && x[0] == 'n' && robin::ServiceIcon("https://twitter.com", &size) == x && robin::ServiceLabel("https://x.com") == std::string("X"));
+					CHECK(robin::ServiceIcon("https://example.org", &size) == NULL && size == 0);
+					const robin::AccountInfo fedi = DescribeAccount("@alice@mastodon.social");
+					const unsigned char* mastodon = robin::AccountIcon(fedi, &size);
+					CHECK(fedi.kind == "fediverse" && mastodon != NULL && size > 200 && size < 4000 && mastodon[0] == 'n' && mastodon != x);
+					CHECK(robin::AccountIcon(DescribeAccount("@alice.bsky.social"), &size) == robin::ServiceIcon("https://bsky.app", &size));
+				}
+				CHECK(robin::ServiceLabel("https://bsky.app") == std::string("Bluesky") && robin::ServiceLabel("https://github.com/") == std::string("GitHub")
+					&& robin::ServiceLabel("https://Mastodon.Social") == std::string("mastodon.social") && robin::ServiceLabel("").empty());
+				CHECK(SameAccountName("@alice@m.example", "Alice@M.example") && SameAccountName("@Alice.bsky.social", "alice.bsky.social"));
+				CHECK(!SameAccountName("alice@m.example", "alice@other.example") && !SameAccountName("alice", "bob") && !SameAccountName("", ""));
+			}
 
 			// names: accents, case and the order of the words do not count, a middle initial costs little, another name is nothing
 			CHECK(Hunter::NameSimilarity("Gregor Rosenauer", "gregor rosenauer") == 1.0f);

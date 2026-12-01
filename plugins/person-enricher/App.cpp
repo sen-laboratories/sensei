@@ -278,10 +278,12 @@ ApplyHit(PersonProfile* profile, const HuntHit& hit)
 		profile->orcid = hit.orcid;
 	// the handle that the person is known by on the service becomes the handle of the file, if it has none
 	if (profile->nick.empty()) {
-		if (hit.service == "bluesky" || hit.service == "github")
+		if (hit.service == "bluesky" || hit.service == "github") {
 			profile->nick = hit.id;
-		else if (hit.service == "mastodon")
+			profile->nickService = hit.service;
+		} else if (hit.service == "mastodon") {
 			profile->nick = "@" + hit.id;
+		}
 	}
 }
 

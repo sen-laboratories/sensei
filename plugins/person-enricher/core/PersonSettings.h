@@ -31,7 +31,7 @@ struct Settings {
 	/** write the photo into the file as its thumbnail (`Media:Thumbnail`, with where it is from and its licence) */
 	bool photo = true;
 	/**
-	 * Fill the attributes of the People application of Haiku (`META:name`, `META:nickname`) with the name and the nickname, where they are empty, so that the columns of the People window show them:
+	 * Fill the attributes of the People application of Haiku (`META:name`) with the name, where it is empty, so that the column of the People window shows it:
 	 * `off`, `legacy` (the default: only the contact files of that application, `application/x-person`) or `all` (every person file, also the Person of SEN).
 	 * Only where the attribute is empty: what is there is never replaced.
 	 */
