@@ -24,6 +24,7 @@
 #include <sen/Sensei.h>
 
 #include "../../common/Notice.h"
+#include "PersonAccounts.h"
 #include "PersonWriter.h"
 #include "StatusStore.h"
 #include "core/Hunt.h"
@@ -99,6 +100,7 @@ void
 App::ArgvReceived(int32 argc, char** argv)
 {
 	bool wipe = false;
+	std::string account, service;
 	// (what all plugins share is set in the settings of SEN: ask the user if several people fit, unless --auto says not to)
 	bool automatic = !sen::plugins::LoadSharedSettings().askIfSeveral;
 	std::vector<std::string> files;
@@ -112,10 +114,18 @@ App::ArgvReceived(int32 argc, char** argv)
 			          << "Options:\n"
 			          << "  --auto, -a     Enrich without interactive prompts\n"
 			          << "  --wipe, -w     Replace existing photo and cached data\n"
+			          << "  --account <handle or address of a profile>\n"
+			          << "                 Do not enrich: the person holds this account (an Account file beside the person)\n"
+			          << "  --service <github|x|bluesky>\n"
+			          << "                 The service of a plain account name (the others tell by their form)\n"
 			          << "  --debug, -d    Print debug logs to stdout\n"
 			          << "  --help, -h     Show this help\n";
 			Quit();
 			return;
+		} else if (arg == "--account" && i + 1 < argc) {
+			account = argv[++i];
+		} else if (arg == "--service" && i + 1 < argc) {
+			service = argv[++i];
 		} else if (arg == "--wipe" || arg == "-w") {
 			wipe = true;
 		} else if (arg == "--auto" || arg == "-a") {
@@ -136,10 +146,38 @@ App::ArgvReceived(int32 argc, char** argv)
 			continue;
 		}
 		BString summary;
-		if (EnrichOne(ref, wipe, automatic, &summary) != B_OK)
+		if (!account.empty()) {
+			if (AddAccount(ref, account, service) != B_OK)
+				fExitCode = 1;
+		} else if (EnrichOne(ref, wipe, automatic, &summary) != B_OK) {
 			fExitCode = 1;
+		}
 	}
 	Quit();
+}
+
+
+/** The person holds the account that the user typed: a handle, a Matrix ID or the address of a profile (the service of a plain name is `service`). Says what is wrong (the person does not see a terminal). */
+status_t
+App::AddAccount(const entry_ref& person, const std::string& handle, const std::string& service)
+{
+	const AccountInfo account = DescribeAccount(handle, service);
+	if (account.Empty() || account.service.empty()) {
+		BString text("This is not an account that can be told: a handle of the Fediverse (@alice@mastodon.social), of Bluesky (alice.bsky.social), a Matrix ID (@alice:matrix.org), the address of a profile, or a name with its service (GitHub, X) chosen.");
+		std::cerr << text.String() << "\n";
+		(new BAlert("account", text.String(), "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+		return B_BAD_VALUE;
+	}
+	const status_t result = HoldAccount(person, account);
+	if (result == B_NOT_INITIALIZED) {
+		BString text("The SEN server is not running: the account is saved as a file, but the person holds it only when the server runs. Add it again then.");
+		(new BAlert("account", text.String(), "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_WARNING_ALERT))->Go();
+	} else if (result != B_OK) {
+		BString text("The account could not be added: %error%");
+		text.ReplaceFirst("%error%", strerror(result));
+		(new BAlert("account", text.String(), "OK", NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go();
+	}
+	return result;
 }
 
 
@@ -155,6 +193,17 @@ App::Enrich(BMessage* message, BMessage* reply)
 
 	entry_ref ref;
 	status_t lastResult = B_OK;
+
+	// Shoji asks for an account to be added (the text that the user typed, and the service if it is a plain name): nothing is enriched then
+	const char* account = NULL;
+	if (message->FindString("account", &account) == B_OK && account != NULL) {
+		for (int32 index = 0; message->FindRef("refs", index, &ref) == B_OK; index++) {
+			status_t res = AddAccount(ref, account, message->GetString("service", ""));
+			if (res != B_OK)
+				lastResult = res;
+		}
+		return lastResult;
+	}
 
 	for (int32 index = 0; message->FindRef("refs", index, &ref) == B_OK; index++) {
 		BString summary;

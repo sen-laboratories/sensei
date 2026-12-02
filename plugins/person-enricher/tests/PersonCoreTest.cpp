@@ -514,6 +514,19 @@ main()
 				CHECK(DescribeAccount("alice").service.empty() && !DescribeAccount("alice").Empty());
 				CHECK(DescribeAccount("two words").Empty() && DescribeAccount("").Empty());
 				{
+					// the address of a profile says what the account is
+					const robin::AccountInfo gh = DescribeAccount("https://github.com/alice/");
+					CHECK(gh.name == "alice" && gh.service == "https://github.com" && gh.profile == "https://github.com/alice");
+					CHECK(DescribeAccount("https://twitter.com/alice?lang=de").service == "https://x.com" && DescribeAccount("https://x.com/alice").name == "alice");
+					CHECK(DescribeAccount("https://bsky.app/profile/alice.bsky.social").name == "alice.bsky.social" && DescribeAccount("https://bsky.app/profile/alice.bsky.social").service == "https://bsky.app");
+					CHECK(DescribeAccount("https://mastodon.social/@alice").name == "alice@mastodon.social" && DescribeAccount("https://mastodon.social/@alice").kind == "fediverse");
+					CHECK(DescribeAccount("https://matrix.to/#/@alice:matrix.org").kind == "matrix" && DescribeAccount("https://matrix.to/#/@alice:matrix.org").name == "@alice:matrix.org");
+					CHECK(DescribeAccount("https://example.org/page").Empty() && DescribeAccount("ftp://github.com/alice").Empty() && DescribeAccount("https://github.com/").Empty());
+					CHECK(DescribeAccount("alice", "x").service == "https://x.com" && DescribeAccount("alice", "x").profile == "https://x.com/alice");
+					size_t ghSize = 0;
+					CHECK(robin::ServiceIcon("https://github.com", &ghSize) != NULL && ghSize > 100);
+				}
+				{
 					const robin::AccountInfo matrixAccount = DescribeAccount(" @Alice:Matrix.example.org ");
 					size_t matrixSize = 0;
 					CHECK(matrixAccount.name == "@Alice:Matrix.example.org" && matrixAccount.service == "https://matrix.org" && matrixAccount.kind == "matrix"

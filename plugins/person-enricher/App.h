@@ -34,6 +34,7 @@ public:
 
 	status_t Enrich(BMessage* message, BMessage* reply);
 	status_t EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summary);
+	status_t AddAccount(const entry_ref& person, const std::string& handle, const std::string& service);
 	/** only the posts of the person, again (the personal relation navigator asks for them): B_OK if there were posts */
 	status_t RefreshPostsOf(const entry_ref& file);
 

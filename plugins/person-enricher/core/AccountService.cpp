@@ -53,9 +53,50 @@ IsMatrixId(const std::string& text)
 
 
 AccountInfo
+DescribeAccountUrl(const std::string& address)
+{
+	std::string rest = Trim(address);
+	const size_t scheme = rest.find("://");
+	if (scheme == std::string::npos || (Lower(rest.substr(0, scheme)) != "http" && Lower(rest.substr(0, scheme)) != "https"))
+		return AccountInfo();
+	rest.erase(0, scheme + 3);
+	const size_t slash = rest.find('/');
+	const std::string host = Lower(rest.substr(0, slash));
+	std::string path = slash == std::string::npos ? std::string() : rest.substr(slash + 1);
+	if (host == "matrix.to") {
+		// (`matrix.to/#/@alice:matrix.org`)
+		if (path.compare(0, 2, "#/") == 0)
+			path.erase(0, 2);
+		return IsMatrixId(path) ? DescribeAccount(path) : AccountInfo();
+	}
+	const size_t cut = path.find_first_of("?#");
+	if (cut != std::string::npos)
+		path.erase(cut);
+	while (!path.empty() && path.back() == '/')
+		path.pop_back();
+	const size_t next = path.find('/');
+	const std::string first = path.substr(0, next);
+	const std::string second = next == std::string::npos ? std::string() : path.substr(next + 1);
+	if (host == "github.com" || host == "www.github.com")
+		return first.empty() ? AccountInfo() : DescribeAccount(first, "github");
+	if (host == "x.com" || host == "twitter.com" || host == "www.twitter.com" || host == "mobile.twitter.com" || host == "www.x.com")
+		return first.empty() ? AccountInfo() : DescribeAccount(first, "x");
+	if (host == "bsky.app")
+		return (first == "profile" && !second.empty()) ? DescribeAccount(second, "bluesky") : AccountInfo();
+	// (a server of the Fediverse names a profile `/@alice`)
+	if (first.size() > 1 && first[0] == '@' && first.find('@', 1) == std::string::npos && host.find('.') != std::string::npos)
+		return DescribeAccount(first + "@" + host);
+	return AccountInfo();
+}
+
+
+AccountInfo
 DescribeAccount(const std::string& handle, const std::string& serviceHint)
 {
 	AccountInfo account;
+	// the address of a profile (https://github.com/alice, https://bsky.app/profile/alice.bsky.social, https://mastodon.social/@alice, https://matrix.to/#/@alice:matrix.org)
+	if (handle.find("://") != std::string::npos)
+		return DescribeAccountUrl(handle);
 	// a Matrix ID: `@alice:matrix.org` (the server after the colon; the people of Matrix do not write it without the `@`)
 	if (IsMatrixId(handle)) {
 		account.name = Trim(handle);
@@ -81,6 +122,9 @@ DescribeAccount(const std::string& handle, const std::string& serviceHint)
 			account.name = parsed.text;
 			if (serviceHint == "github") {
 				account.service = "https://github.com";
+				account.profile = account.service + "/" + parsed.text;
+			} else if (serviceHint == "x") {
+				account.service = "https://x.com";
 				account.profile = account.service + "/" + parsed.text;
 			} else if (serviceHint == "bluesky") {
 				account.service = "https://bsky.app";

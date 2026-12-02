@@ -23,10 +23,13 @@ struct AccountInfo {
 
 /**
  * What a handle is an account of. The form says it for a Fediverse handle (`@user@host`: the server is the service) and a domain (Bluesky: `alice.bsky.social`, `sen-labs.org`);
- * a Matrix ID (`@alice:matrix.org`) is an account at Matrix, whatever its server; a plain name (`alice`) is a login of the service that @p serviceHint names (`github`, `bluesky`), else the service is not known.
+ * a Matrix ID (`@alice:matrix.org`) is an account at Matrix, whatever its server; the address of a profile says it, too; a plain name (`alice`) is a login of the service that @p serviceHint names (`github`, `x`, `bluesky`), else the service is not known.
  * @return an empty AccountInfo for something that is not a handle
  */
 AccountInfo DescribeAccount(const std::string& handle, const std::string& serviceHint = std::string());
+
+/** The same for the address of a profile (`https://github.com/alice`, `https://bsky.app/profile/alice.bsky.social`, `https://mastodon.social/@alice`, `https://matrix.to/#/@alice:matrix.org`). */
+AccountInfo DescribeAccountUrl(const std::string& address);
 
 /**
  * What people call the service: `Bluesky` for `https://bsky.app`, `GitHub` for `https://github.com`, `X` for `https://x.com`, `Matrix` for `https://matrix.org`, else the host of the IRI (a server of the Fediverse: `mastodon.social`). Empty for an
