@@ -523,6 +523,32 @@ main()
 					CHECK(DescribeAccount("https://matrix.to/#/@alice:matrix.org").kind == "matrix" && DescribeAccount("https://matrix.to/#/@alice:matrix.org").name == "@alice:matrix.org");
 					CHECK(DescribeAccount("https://example.org/page").Empty() && DescribeAccount("ftp://github.com/alice").Empty() && DescribeAccount("https://github.com/").Empty());
 					CHECK(DescribeAccount("alice", "x").service == "https://x.com" && DescribeAccount("alice", "x").profile == "https://x.com/alice");
+					// the address of a profile without its scheme, as people write it
+					CHECK(DescribeAccount("x.com/alice").service == "https://x.com" && DescribeAccount("x.com/alice").name == "alice");
+					CHECK(DescribeAccount(" twitter.com/alice ").profile == "https://x.com/alice" && DescribeAccount("github.com/alice").service == "https://github.com");
+					CHECK(DescribeAccount("bsky.app/profile/alice.bsky.social").name == "alice.bsky.social" && DescribeAccount("mastodon.social/@alice").kind == "fediverse");
+					CHECK(DescribeAccount("matrix.to/#/@alice:matrix.org").kind == "matrix" && DescribeAccount("example.org/page").Empty() && DescribeAccount("a/b").Empty());
+					// an Account file whose handle or service was changed by hand: the page follows both
+					{
+						using robin::WireAccount;
+						CHECK(WireAccount("alice", "https://github.com").profile == "https://github.com/alice");
+						CHECK(WireAccount("alice", "GitHub").service == "https://github.com" && WireAccount("alice", "X").profile == "https://x.com/alice");
+						CHECK(WireAccount("@alice", "https://twitter.com/").profile == "https://x.com/alice");
+						CHECK(WireAccount("alice.bsky.social", "Bluesky").profile == "https://bsky.app/profile/alice.bsky.social");
+						CHECK(WireAccount("alice.bsky.social", "").service == "https://bsky.app");
+						// a plain name on a server of the Fediverse, with or without the scheme
+						const robin::AccountInfo onServer = WireAccount("alice", "https://mastodon.social");
+						CHECK(onServer.name == "alice@mastodon.social" && onServer.profile == "https://mastodon.social/@alice" && onServer.kind == "fediverse");
+						CHECK(WireAccount("alice", "mastodon.social").profile == "https://mastodon.social/@alice");
+						// the form of the handle wins over the service
+						CHECK(WireAccount("@alice@mastodon.social", "https://x.com").service == "https://mastodon.social");
+						CHECK(WireAccount("x.com/alice", "https://github.com").service == "https://x.com");
+						CHECK(WireAccount("@alice:matrix.org", "").kind == "matrix");
+						// an unknown service: the name stays, without a page
+						const robin::AccountInfo forum = WireAccount("alice", "https://forum.example.org/users");
+						CHECK(forum.name == "alice" && forum.service == "https://forum.example.org/users" && forum.profile.empty());
+						CHECK(WireAccount("two words", "GitHub").Empty());
+					}
 					size_t ghSize = 0;
 					CHECK(robin::ServiceIcon("https://github.com", &ghSize) != NULL && ghSize > 100);
 				}

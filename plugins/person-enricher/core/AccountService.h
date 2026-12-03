@@ -28,7 +28,15 @@ struct AccountInfo {
  */
 AccountInfo DescribeAccount(const std::string& handle, const std::string& serviceHint = std::string());
 
-/** The same for the address of a profile (`https://github.com/alice`, `https://bsky.app/profile/alice.bsky.social`, `https://mastodon.social/@alice`, `https://matrix.to/#/@alice:matrix.org`). */
+/**
+ * What an Account file says once its handle or its service was changed by hand (the form of Shoji): the account of the handle @p name on the service @p service, with the page of the
+ * profile made from both. The service may be its home page (`https://bsky.app`), its name as the list of values shows it (`Bluesky`) or the address of a server of the Fediverse
+ * (`https://mastodon.social`, then `alice` is `alice@mastodon.social`). A handle whose form names its own service (`@alice@mastodon.social`, `@alice:matrix.org`, `x.com/alice`) wins.
+ * An unknown service keeps the name and the service, without a page. Empty for a name that is no handle.
+ */
+AccountInfo WireAccount(const std::string& name, const std::string& service);
+
+/** The same for the address of a profile (`https://github.com/alice`, `https://bsky.app/profile/alice.bsky.social`, `https://mastodon.social/@alice`, `https://matrix.to/#/@alice:matrix.org`); DescribeAccount() takes it without the scheme, too (`x.com/alice`). */
 AccountInfo DescribeAccountUrl(const std::string& address);
 
 /**

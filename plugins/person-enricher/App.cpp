@@ -108,7 +108,7 @@ App::ArgvReceived(int32 argc, char** argv)
 	for (int32 i = 1; i < argc; i++) {
 		std::string arg = argv[i];
 		if (arg == "--help" || arg == "-h") {
-			std::cout << "Usage: SenPersonEnricher [options] <person file...>\n\n"
+			std::cout << "Usage: SenPersonEnricher [options] <person or account file...>\n\n"
 			          << "Robin - Enriching People: Enriches person entities with public photos,\n"
 			          << "profile information, verified links, and live microfeeds.\n\n"
 			          << "Options:\n"
@@ -118,7 +118,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			          << "                 Do not enrich: the person holds this account (an Account file beside the person)\n"
 			          << "  --service <github|x|bluesky>\n"
 			          << "                 The service of a plain account name (the others tell by their form)\n"
-			          << "  --debug, -d    Print debug logs to stdout\n"
+			          << "  --debug, -d    Print debug logs to stdout\n\n"
+			          << "An Account file is not enriched: its profile page and icon follow its handle and service.\n"
 			          << "  --help, -h     Show this help\n";
 			Quit();
 			return;
@@ -146,7 +147,10 @@ App::ArgvReceived(int32 argc, char** argv)
 			continue;
 		}
 		BString summary;
-		if (!account.empty()) {
+		if (IsAccountFile(ref)) {
+			if (WireAccountFile(ref) != B_OK)
+				fExitCode = 1;
+		} else if (!account.empty()) {
 			if (AddAccount(ref, account, service) != B_OK)
 				fExitCode = 1;
 		} else if (EnrichOne(ref, wipe, automatic, &summary) != B_OK) {
@@ -206,6 +210,13 @@ App::Enrich(BMessage* message, BMessage* reply)
 	}
 
 	for (int32 index = 0; message->FindRef("refs", index, &ref) == B_OK; index++) {
+		// an Account file (Shoji, after its handle or its service was changed): its page and its icon follow them, nothing is looked for on the net
+		if (IsAccountFile(ref)) {
+			status_t res = WireAccountFile(ref);
+			if (res != B_OK && res != B_BAD_VALUE)
+				lastResult = res;
+			continue;
+		}
 		BString summary;
 		status_t res = postsOnly ? RefreshPostsOf(ref) : EnrichOne(ref, wipe, automatic, &summary);
 		if (res != B_OK)

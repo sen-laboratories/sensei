@@ -7,10 +7,12 @@
 #include <Entry.h>
 #include <Messenger.h>
 #include <Node.h>
+#include <NodeInfo.h>
 #include <String.h>
 #include <fs_attr.h>
 
 #include <stdio.h>
+#include <string.h>
 
 #include <sen/Sen.h>
 #include <sen/SenMessages.h>
@@ -54,7 +56,88 @@ WriteIfEmpty(BNode& node, const char* attribute, const std::string& value)
 	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
 }
 
+
+void
+WriteOrRemove(BNode& node, const char* attribute, const std::string& value)
+{
+	if (value.empty()) {
+		node.RemoveAttr(attribute);
+		return;
+	}
+	if (ReadString(node, attribute) != value)
+		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+}
+
+
+/** whether the file has no icon of its own: none, or one of the services that Robin put there */
+bool
+HasServiceIconOnly(BNode& node)
+{
+	attr_info info;
+	if (node.GetAttrInfo("BEOS:ICON", &info) != B_OK)
+		return true;
+	if (info.size <= 0 || info.size > 64 * 1024)
+		return false;
+	std::vector<char> icon((size_t)info.size);
+	if (node.ReadAttr("BEOS:ICON", B_VECTOR_ICON_TYPE, 0, icon.data(), icon.size()) != info.size)
+		return false;
+	for (const std::string service : { "https://bsky.app", "https://github.com", "https://matrix.org", "https://x.com" }) {
+		size_t size = 0;
+		const unsigned char* known = ServiceIcon(service, &size);
+		if (known != NULL && size == icon.size() && memcmp(known, icon.data(), size) == 0)
+			return true;
+	}
+	AccountInfo fediverse;
+	fediverse.kind = "fediverse";
+	size_t size = 0;
+	const unsigned char* mastodon = AccountIcon(fediverse, &size);
+	return mastodon != NULL && size == icon.size() && memcmp(mastodon, icon.data(), size) == 0;
+}
+
 }	// namespace
+
+
+bool
+IsAccountFile(const entry_ref& file)
+{
+	BNode node(&file);
+	if (node.InitCheck() != B_OK)
+		return false;
+	char type[B_MIME_TYPE_LENGTH];
+	if (BNodeInfo(&node).GetType(type) == B_OK && strcmp(type, people::mime::kAccount) == 0)
+		return true;
+	return ReadString(node, sen::attr::kType) == people::mime::kAccount;
+}
+
+
+status_t
+WireAccountFile(const entry_ref& file)
+{
+	BNode node(&file);
+	if (node.InitCheck() != B_OK)
+		return node.InitCheck();
+	const std::string name = ReadString(node, people::attr::kAccountName);
+	const std::string service = ReadString(node, people::attr::kAccountService);
+	const AccountInfo account = WireAccount(name, service);
+	// (no handle yet, or none that can be told: the file stays as the user left it)
+	if (account.Empty())
+		return B_BAD_VALUE;
+	WriteOrRemove(node, people::attr::kAccountName, account.name);
+	WriteOrRemove(node, people::attr::kAccountService, account.service);
+	// a page that cannot be made from the handle and the service any more would be the page of the account before the change
+	WriteOrRemove(node, people::attr::kAccountProfile, account.profile);
+	// the logo of the service, unless the file has an icon of its own
+	if (HasServiceIconOnly(node)) {
+		size_t size = 0;
+		const unsigned char* icon = AccountIcon(account, &size);
+		if (icon != NULL)
+			node.WriteAttr("BEOS:ICON", B_VECTOR_ICON_TYPE, 0, icon, size);
+		else
+			node.RemoveAttr("BEOS:ICON");
+	}
+	node.Sync();
+	return B_OK;
+}
 
 
 std::vector<AccountInfo>

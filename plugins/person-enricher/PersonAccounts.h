@@ -26,4 +26,14 @@ std::vector<AccountInfo> ReadAccounts(const entry_ref& person);
  */
 status_t HoldAccount(const entry_ref& person, const AccountInfo& account);
 
+/** Whether the file is an Account (its type or its semantic type). */
+bool IsAccountFile(const entry_ref& file);
+
+/**
+ * The handle or the service of an Account file was changed by hand (in Shoji): the page of the profile, the form of the handle and of the service and the logo of the service (unless the
+ * file has an icon of its own) follow them (WireAccount()). The name of the file stays.
+ * @return B_OK, B_BAD_VALUE if the handle is none that can be told (nothing is changed then)
+ */
+status_t WireAccountFile(const entry_ref& file);
+
 }	// namespace robin

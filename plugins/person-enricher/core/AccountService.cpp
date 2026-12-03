@@ -49,7 +49,82 @@ IsMatrixId(const std::string& text)
 	return id.substr(1, colon - 1).find_first_of(" \t/") == std::string::npos;
 }
 
+/** `x.com/alice`: a host (with a dot, without `@`) and a path, without a scheme */
+bool
+LooksLikeAddress(const std::string& text)
+{
+	const std::string value = Trim(text);
+	const size_t slash = value.find('/');
+	if (slash == std::string::npos || slash == 0 || slash + 1 >= value.size() || value.find_first_of(" \t") != std::string::npos)
+		return false;
+	const std::string host = value.substr(0, slash);
+	return host.find('.') != std::string::npos && host.find_first_of("@:") == std::string::npos && host.front() != '.' && host.back() != '.';
+}
+
+
+/** the home page of a service from what may be its name (`Bluesky`, as a list of values shows it) or its address without the scheme (`bsky.app`); else the text as it is */
+std::string
+ServiceIri(const std::string& service)
+{
+	std::string value = Trim(service);
+	const std::string lower = Lower(value);
+	if (lower == "bluesky")
+		return "https://bsky.app";
+	if (lower == "github")
+		return "https://github.com";
+	if (lower == "x" || lower == "twitter")
+		return "https://x.com";
+	if (lower == "matrix")
+		return "https://matrix.org";
+	if (!value.empty() && value.find("://") == std::string::npos && value.find('.') != std::string::npos && value.find_first_of(" \t@") == std::string::npos)
+		value = "https://" + value;
+	while (value.size() > 8 && value.back() == '/')
+		value.pop_back();
+	// (the names of the same service: the address that the rest of SEN compares with)
+	const std::string host = Lower(value);
+	if (host == "https://twitter.com" || host == "https://www.twitter.com" || host == "https://www.x.com" || host == "http://x.com" || host == "http://twitter.com")
+		return "https://x.com";
+	if (host == "https://www.github.com" || host == "http://github.com")
+		return "https://github.com";
+	if (host == "https://bsky.social" || host == "http://bsky.app")
+		return "https://bsky.app";
+	return value;
+}
+
 }	// namespace
+
+
+AccountInfo
+WireAccount(const std::string& name, const std::string& service)
+{
+	const std::string serviceIri = ServiceIri(service);
+	// a handle whose form names its service (a profile address, a handle of the Fediverse, a Matrix ID) is that account, whatever the service said
+	AccountInfo account = DescribeAccount(name);
+	if (!account.Empty() && !account.service.empty() && (name.find("://") != std::string::npos || LooksLikeAddress(name) || account.kind == "fediverse" || account.kind == "matrix"))
+		return account;
+
+	const Handle parsed = Hunter::ParseHandle(name);
+	if (parsed.kind == Handle::kNone)
+		return AccountInfo();
+	const std::string host = Lower(serviceIri);
+	if (host == "https://github.com")
+		return DescribeAccount(parsed.user, "github");
+	if (host == "https://x.com")
+		return DescribeAccount(parsed.user, "x");
+	if (host == "https://bsky.app")
+		return DescribeAccount(parsed.user, "bluesky");
+	if (host.compare(0, 8, "https://") == 0 && host.find('/', 8) == std::string::npos && host != "https://matrix.org" && parsed.kind == Handle::kPlain) {
+		// a plain name on a server that is not one of the known services: an account of the Fediverse on that server (alice on https://mastodon.social)
+		return DescribeAccount("@" + parsed.user + "@" + serviceIri.substr(8));
+	}
+	// (a domain without a service is a handle of Bluesky; anything else: the name stays, the service as it was given, no page)
+	if (serviceIri.empty() && parsed.kind == Handle::kDomain)
+		return account;
+	AccountInfo kept;
+	kept.name = Trim(name);
+	kept.service = serviceIri;
+	return kept;
+}
 
 
 AccountInfo
@@ -97,6 +172,9 @@ DescribeAccount(const std::string& handle, const std::string& serviceHint)
 	// the address of a profile (https://github.com/alice, https://bsky.app/profile/alice.bsky.social, https://mastodon.social/@alice, https://matrix.to/#/@alice:matrix.org)
 	if (handle.find("://") != std::string::npos)
 		return DescribeAccountUrl(handle);
+	// and without its scheme, as people write it (x.com/alice, github.com/alice, mastodon.social/@alice)
+	if (LooksLikeAddress(handle))
+		return DescribeAccountUrl("https://" + Trim(handle));
 	// a Matrix ID: `@alice:matrix.org` (the server after the colon; the people of Matrix do not write it without the `@`)
 	if (IsMatrixId(handle)) {
 		account.name = Trim(handle);
