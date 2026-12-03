@@ -536,18 +536,31 @@ main()
 						CHECK(WireAccount("@alice", "https://twitter.com/").profile == "https://x.com/alice");
 						CHECK(WireAccount("alice.bsky.social", "Bluesky").profile == "https://bsky.app/profile/alice.bsky.social");
 						CHECK(WireAccount("alice.bsky.social", "").service == "https://bsky.app");
+						// (a Bluesky handle that is a domain, moved to GitHub or X by the user: the chosen service wins, the domain is the login)
+						CHECK(WireAccount("senauer.ro", "GitHub").profile == "https://github.com/senauer.ro");
+						CHECK(WireAccount("senauer.ro", "https://x.com").service == "https://x.com");
+						CHECK(WireAccount("senauer.ro", "https://bsky.app").profile == "https://bsky.app/profile/senauer.ro");
+						CHECK(robin::DescribeAccount("senauer.ro").service == "https://bsky.app");
 						// a plain name on a server of the Fediverse, with or without the scheme
 						const robin::AccountInfo onServer = WireAccount("alice", "https://mastodon.social");
 						CHECK(onServer.name == "alice@mastodon.social" && onServer.profile == "https://mastodon.social/@alice" && onServer.kind == "fediverse");
 						CHECK(WireAccount("alice", "mastodon.social").profile == "https://mastodon.social/@alice");
-						// the form of the handle wins over the service
-						CHECK(WireAccount("@alice@mastodon.social", "https://x.com").service == "https://mastodon.social");
-						CHECK(WireAccount("x.com/alice", "https://github.com").service == "https://x.com");
-						CHECK(WireAccount("@alice:matrix.org", "").kind == "matrix");
+						// the service that was chosen wins over the form of the handle: kept as it is, without a page
+						const robin::AccountInfo chosen = WireAccount("@alice@mastodon.social", "https://x.com");
+						CHECK(chosen.service == "https://x.com" && chosen.name == "@alice@mastodon.social" && chosen.profile.empty());
+						CHECK(WireAccount("x.com/alice", "https://github.com").service == "https://github.com" && WireAccount("x.com/alice", "https://github.com").profile.empty());
+						CHECK(WireAccount("@alice:matrix.org", "Bluesky").service == "https://bsky.app");
+						// a handle that names the service that was chosen is fitted to it; without a service the handle tells it
+						CHECK(WireAccount("x.com/alice", "X").name == "alice" && WireAccount("x.com/alice", "X").profile == "https://x.com/alice");
+						CHECK(WireAccount("@alice@mastodon.social", "https://mastodon.social").profile == "https://mastodon.social/@alice");
+						CHECK(WireAccount("@alice@mastodon.social", "").service == "https://mastodon.social");
+						CHECK(WireAccount("@alice:matrix.org", "").kind == "matrix" && WireAccount("@alice:matrix.org", "Matrix").kind == "matrix");
 						// an unknown service: the name stays, without a page
 						const robin::AccountInfo forum = WireAccount("alice", "https://forum.example.org/users");
 						CHECK(forum.name == "alice" && forum.service == "https://forum.example.org/users" && forum.profile.empty());
-						CHECK(WireAccount("two words", "GitHub").Empty());
+						// what is no handle at all is still kept with the service (the user is told), only without a service is it nothing
+						CHECK(WireAccount("two words", "GitHub").service == "https://github.com" && WireAccount("two words", "GitHub").profile.empty());
+						CHECK(WireAccount("two words", "").Empty());
 					}
 					size_t ghSize = 0;
 					CHECK(robin::ServiceIcon("https://github.com", &ghSize) != NULL && ghSize > 100);

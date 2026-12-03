@@ -23,7 +23,7 @@ struct AccountInfo {
 
 /**
  * What a handle is an account of. The form says it for a Fediverse handle (`@user@host`: the server is the service) and a domain (Bluesky: `alice.bsky.social`, `sen-labs.org`);
- * a Matrix ID (`@alice:matrix.org`) is an account at Matrix, whatever its server; the address of a profile says it, too; a plain name (`alice`) is a login of the service that @p serviceHint names (`github`, `x`, `bluesky`), else the service is not known.
+ * a Matrix ID (`@alice:matrix.org`) is an account at Matrix, whatever its server; the address of a profile says it, too; a plain name (`alice`) is a login of the service that @p serviceHint names (`github`, `x`, `bluesky`), else the service is not known; with the hint `github` or `x` a domain is a login, too.
  * @return an empty AccountInfo for something that is not a handle
  */
 AccountInfo DescribeAccount(const std::string& handle, const std::string& serviceHint = std::string());
@@ -31,8 +31,9 @@ AccountInfo DescribeAccount(const std::string& handle, const std::string& servic
 /**
  * What an Account file says once its handle or its service was changed by hand (the form of Shoji): the account of the handle @p name on the service @p service, with the page of the
  * profile made from both. The service may be its home page (`https://bsky.app`), its name as the list of values shows it (`Bluesky`) or the address of a server of the Fediverse
- * (`https://mastodon.social`, then `alice` is `alice@mastodon.social`). A handle whose form names its own service (`@alice@mastodon.social`, `@alice:matrix.org`, `x.com/alice`) wins.
- * An unknown service keeps the name and the service, without a page. Empty for a name that is no handle.
+ * (`https://mastodon.social`, then `alice` is `alice@mastodon.social`). The service, once given, is kept (the user chose it): a handle whose form names another service
+ * (`@alice@mastodon.social`, `@alice:matrix.org`, `x.com/alice`) or an unknown service keeps the name and the service, without a page. Without a service the handle tells it
+ * (DescribeAccount()). Empty only without a service, for a name that is no handle.
  */
 AccountInfo WireAccount(const std::string& name, const std::string& service);
 

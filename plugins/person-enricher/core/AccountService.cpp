@@ -98,28 +98,30 @@ AccountInfo
 WireAccount(const std::string& name, const std::string& service)
 {
 	const std::string serviceIri = ServiceIri(service);
-	// a handle whose form names its service (a profile address, a handle of the Fediverse, a Matrix ID) is that account, whatever the service said
-	AccountInfo account = DescribeAccount(name);
-	if (!account.Empty() && !account.service.empty() && (name.find("://") != std::string::npos || LooksLikeAddress(name) || account.kind == "fediverse" || account.kind == "matrix"))
-		return account;
-
-	const Handle parsed = Hunter::ParseHandle(name);
-	if (parsed.kind == Handle::kNone)
-		return AccountInfo();
 	const std::string host = Lower(serviceIri);
-	if (host == "https://github.com")
-		return DescribeAccount(parsed.user, "github");
-	if (host == "https://x.com")
-		return DescribeAccount(parsed.user, "x");
-	if (host == "https://bsky.app")
-		return DescribeAccount(parsed.user, "bluesky");
-	if (host.compare(0, 8, "https://") == 0 && host.find('/', 8) == std::string::npos && host != "https://matrix.org" && parsed.kind == Handle::kPlain) {
-		// a plain name on a server that is not one of the known services: an account of the Fediverse on that server (alice on https://mastodon.social)
-		return DescribeAccount("@" + parsed.user + "@" + serviceIri.substr(8));
-	}
-	// (a domain without a service is a handle of Bluesky; anything else: the name stays, the service as it was given, no page)
-	if (serviceIri.empty() && parsed.kind == Handle::kDomain)
+	// what the handle says by itself (a profile address, a handle of the Fediverse, a Matrix ID, a domain: Bluesky)
+	const AccountInfo account = DescribeAccount(name);
+	// no service: the handle tells it, if it can
+	if (serviceIri.empty())
 		return account;
+	// a service was chosen (by hand, in the form): it is kept, whatever the handle looks like; the handle is fitted to it where it can be, else name and service stay as they are,
+	// without a page (Shoji says that the handle does not look like one of the service)
+	if (!account.Empty() && Lower(account.service) == host)
+		return account;
+	const Handle parsed = Hunter::ParseHandle(name);
+	const bool ownService = name.find("://") != std::string::npos || LooksLikeAddress(name) || account.kind == "fediverse" || account.kind == "matrix";
+	if (parsed.kind != Handle::kNone && !ownService) {
+		if (host == "https://github.com")
+			return DescribeAccount(parsed.user, "github");
+		if (host == "https://x.com")
+			return DescribeAccount(parsed.user, "x");
+		if (host == "https://bsky.app")
+			return DescribeAccount(parsed.user, "bluesky");
+		if (host.compare(0, 8, "https://") == 0 && host.find('/', 8) == std::string::npos && host != "https://matrix.org" && parsed.kind == Handle::kPlain) {
+			// a plain name on a server that is not one of the known services: an account of the Fediverse on that server (alice on https://mastodon.social)
+			return DescribeAccount("@" + parsed.user + "@" + serviceIri.substr(8));
+		}
+	}
 	AccountInfo kept;
 	kept.name = Trim(name);
 	kept.service = serviceIri;
@@ -184,7 +186,11 @@ DescribeAccount(const std::string& handle, const std::string& serviceHint)
 		return account;
 	}
 	const Handle parsed = Hunter::ParseHandle(handle);
-	switch (parsed.kind) {
+	// (a domain is a handle of Bluesky, unless the service was chosen: on GitHub or X the same text is the login, which the user knows better than the form)
+	Handle::Kind kind = parsed.kind;
+	if (kind == Handle::kDomain && (serviceHint == "github" || serviceHint == "x"))
+		kind = Handle::kPlain;
+	switch (kind) {
 		case Handle::kFediverse:
 			account.name = parsed.user + "@" + parsed.host;
 			account.service = "https://" + parsed.host;
