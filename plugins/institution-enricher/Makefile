@@ -9,8 +9,8 @@ TYPE = APP
 
 APP_MIME_SIG = application/x-vnd.sen-plugin.sen-labs.institution-enricher
 
-SRCS = App.cpp HttpFetcher.cpp InstitutionFile.cpp InstitutionRelations.cpp core/InstitutionApi.cpp \
-	../../common/HttpCache.cpp
+SRCS = App.cpp HttpFetcher.cpp InstitutionFile.cpp InstitutionRelations.cpp core/InstitutionApi.cpp core/InstitutionLogo.cpp \
+	../../common/HttpCache.cpp ../../common/ImageScale.cpp ../../common/ThumbnailUtil.cpp
 RDEFS = Resources.rdef
 RSRCS =
 

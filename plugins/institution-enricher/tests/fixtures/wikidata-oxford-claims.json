@@ -1,0 +1,99 @@
+{
+ "entities": {
+  "Q34433": {
+   "type": "item",
+   "id": "Q34433",
+   "claims": {
+    "P154": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P154",
+       "hash": "87228c35c83232044579e7b5123f5c34956748f7",
+       "datavalue": {
+        "value": "University of Oxford.svg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      },
+      "type": "statement",
+      "id": "Q34433$e5f472b7-4ca8-ef5c-9cee-29610ff7b6d5",
+      "rank": "normal"
+     }
+    ],
+    "P158": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P158",
+       "hash": "f184a9365ad4eca1633c809a292302dd8c9c25c5",
+       "datavalue": {
+        "value": "Circlet of University of Oxford.svg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      },
+      "type": "statement",
+      "id": "Q34433$b0bdc6c3-49a8-a239-4aa5-a2467d0bd4ef",
+      "rank": "normal"
+     }
+    ],
+    "P94": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P94",
+       "hash": "6a6b9ec952eb6004dd42a01b3d5e59b930124f7f",
+       "datavalue": {
+        "value": "Arms of University of Oxford.svg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      },
+      "type": "statement",
+      "qualifiers": {
+       "P2096": [
+        {
+         "snaktype": "value",
+         "property": "P2096",
+         "hash": "e80691c68839f45ecc397658ffa3bf59dd75453e",
+         "datavalue": {
+          "value": {
+           "text": "Azure, upon a book open proper leathered gules garnished or having on the dexter side seven seals of the last the words DOMINVS ILLVMINATIO MEA all between three open crowns two and one or.",
+           "language": "en"
+          },
+          "type": "monolingualtext"
+         },
+         "datatype": "monolingualtext"
+        }
+       ]
+      },
+      "qualifiers-order": [
+       "P2096"
+      ],
+      "id": "Q34433$024BD649-3B2B-4F7F-8535-1EC4C40699B4",
+      "rank": "normal"
+     }
+    ],
+    "P6782": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P6782",
+       "hash": "4acb98fa3a60d59c89d1ac97b68c067de9b6ca4f",
+       "datavalue": {
+        "value": "052gg0110",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      },
+      "type": "statement",
+      "id": "Q34433$83DC48E0-A279-42EE-86E4-B56B2E1FEBD1",
+      "rank": "normal"
+     }
+    ]
+   }
+  }
+ },
+ "success": 1
+}

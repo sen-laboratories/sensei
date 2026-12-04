@@ -6,6 +6,7 @@
 #include "App.h"
 
 #include <FindDirectory.h>
+#include <LocaleRoster.h>
 #include <Path.h>
 
 #include <algorithm>
@@ -22,10 +23,12 @@
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
 
+#include "../../common/ImageScale.h"
 #include "../../common/Notice.h"
 #include "InstitutionFile.h"
 #include "InstitutionRelations.h"
 #include "core/InstitutionApi.h"
+#include "core/InstitutionLogo.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.institution-enricher";
 static const char* kUserAgent = "SEN-Campus/0.1 (Haiku; https://sen-labs.org)";
@@ -33,7 +36,8 @@ static const char* kNotifyGroup = "SEN Campus";
 
 static const long kRecordCacheSeconds = 7 * 24 * 3600;		// (the registry changes a few times a year)
 static const long kSearchCacheSeconds = 24 * 3600;
-static const long kCountsCacheSeconds = 24 * 3600;			// (OpenAlex counts change every day, which is more than a file needs)
+static const long kCountsCacheSeconds = 24 * 3600;
+static const int32 kLogoSize = 256;		// (the longer side of the thumbnail)			// (OpenAlex counts change every day, which is more than a file needs)
 static const size_t kMaxChoices = 8;
 
 namespace campus {
@@ -305,6 +309,105 @@ App::AddOpenAlex(institution::Record* record, BString* why)
 }
 
 
+/** the language of the user (`de`), empty if none is set */
+static std::string
+SystemLanguage()
+{
+	BMessage languages;
+	const char* code = NULL;
+	if (BLocaleRoster::Default()->GetPreferredLanguages(&languages) == B_OK && languages.FindString("language", 0, &code) == B_OK && code != NULL && strlen(code) >= 2) {
+		std::string language(code, 2);
+		for (char& c : language)
+			c = (char)tolower((unsigned char)c);
+		return language;
+	}
+	return std::string();
+}
+
+
+bool
+App::FindLogo(institution::Record* record, institution::LogoImage* image, std::string* data, BString* why)
+{
+	std::string body;
+	int status = 0;
+	const std::string wikidataPrefix = "https://www.wikidata.org/entity/";
+
+	// the item of Wikidata: the one that the registry or OpenAlex links, else the one that names the ROR id, else the one of that name
+	std::string id = institution::WikidataIdOf(*record);
+	if (id.empty() && record->HasRor() && fHttp.Get(institution::WikidataByRorUrl(record->rorId), kRecordCacheSeconds, &body, &status)) {
+		id = institution::ParseWikidataRorSearch(body);
+		if (!id.empty())
+			record->sameAs.push_back(wikidataPrefix + id);
+	}
+	bool byName = false;
+	if (id.empty() && !record->name.empty()) {
+		std::vector<std::string> languages;
+		const std::string own = SystemLanguage();
+		if (!own.empty() && own != "en")
+			languages.push_back(own);
+		languages.push_back("en");
+		for (const std::string& language : languages) {
+			if (fHttp.Get(institution::WikidataByNameUrl(record->name, language), kSearchCacheSeconds, &body, &status))
+				id = institution::ParseWikidataNameSearch(body, record->name);
+			if (!id.empty()) {
+				byName = true;
+				break;
+			}
+		}
+	}
+	if (id.empty()) {
+		*why = "Wikidata has no item of the institution";
+		return false;
+	}
+
+	institution::LogoChoice choice;
+	if (!fHttp.Get(institution::WikidataClaimsUrl(id), kRecordCacheSeconds, &body, &status) || !institution::ParseLogoChoice(body, id, &choice)) {
+		*why = "Wikidata did not answer";
+		return false;
+	}
+	if (byName && record->HasRor() && !choice.rorIds.empty()) {
+		// (an item of the same name that names another ROR id is another institution; one that names this id is this one: its link is kept)
+		if (std::find(choice.rorIds.begin(), choice.rorIds.end(), record->rorId) == choice.rorIds.end()) {
+			*why = "the item of Wikidata with that name is another institution";
+			return false;
+		}
+		record->sameAs.push_back(wikidataPrefix + id);
+	}
+	if (choice.files.empty()) {
+		*why = "Wikidata names no logo of the institution";
+		return false;
+	}
+	// the first image that is about square (a wordmark is only a line as an icon), else the first there is
+	bool found = false;
+	for (const institution::LogoFile& candidate : choice.files) {
+		institution::LogoImage info;
+		if (!fHttp.Get(institution::LogoInfoUrl(candidate.file, kLogoSize), kRecordCacheSeconds, &body, &status) || !institution::ParseLogoInfo(body, &info))
+			continue;
+		info.file = candidate.file;
+		info.kind = candidate.kind;
+		if (!found || institution::IsSquarish(info)) {
+			*image = info;
+			found = true;
+		}
+		if (institution::IsSquarish(info))
+			break;
+	}
+	if (!found) {
+		*why = "Wikimedia Commons did not answer";
+		return false;
+	}
+	std::string raw;
+	if (!fHttp.GetImage(image->thumbnailUrl, &raw)) {
+		*why = "the logo could not be fetched";
+		return false;
+	}
+	// (made as small as a thumbnail needs; what no translator reads is kept as it is)
+	if (ScaleImage(raw, kLogoSize, data) != B_OK)
+		*data = raw;
+	return true;
+}
+
+
 status_t
 App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, bool relations, int units, BString* summary)
 {
@@ -333,11 +436,26 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, bool relations,
 	BString counts;
 	const bool counted = AddOpenAlex(&record, &counts);
 
+	// the logo, as the thumbnail (looked for before the attributes are written: the link to Wikidata that it finds is one of them); a thumbnail that the file has stays, unless the
+	// file is enriched anew
+	institution::LogoImage logo;
+	std::string logoData;
+	BString noLogo;
+	const bool logoFound = (wipe || !HasThumbnail(file)) && FindLogo(&record, &logo, &logoData, &noLogo);
+	if (fDebug && !noLogo.IsEmpty())
+		printf("no logo: %s\n", noLogo.String());
+
 	// the name of the file is a guess when the file has no name of its own: the registry's name is the name now
 	result = WriteInstitution(file, record, wipe);
 	if (result != B_OK) {
 		sensei::Notify(kNotifyGroup, "Institution not enriched", "Could not write the attributes to the file.", false);
 		return result;
+	}
+	bool logoWritten = false;
+	if (logoFound) {
+		logoWritten = WriteLogo(file, logoData, logo) == B_OK;
+		if (!logoWritten)
+			printf("could not write the logo to the thumbnail of %s\n", file.name);
 	}
 
 	RelationResult made;
@@ -357,6 +475,8 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, bool relations,
 		detail << "; " << (int32) std::min<int64_t>(record.worksCount, INT32_MAX) << " works";
 	if (made.related > 0)
 		detail << "; " << made.related << " relations";
+	if (logoWritten)
+		detail << "; " << logo.kind.c_str();
 	if (!counted && !counts.IsEmpty())
 		detail << ". " << counts;
 	if (summary != nullptr)

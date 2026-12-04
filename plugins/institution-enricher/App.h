@@ -13,6 +13,7 @@
 
 #include "HttpFetcher.h"
 #include "core/InstitutionApi.h"
+#include "core/InstitutionLogo.h"
 
 namespace campus {
 
@@ -38,6 +39,12 @@ private:
 	status_t Find(const std::string& name, const std::string& rorId, bool automatic, institution::Record* record, BString* why);
 	/** what OpenAlex adds; false if it does not answer (the registry's answer is enough) */
 	bool AddOpenAlex(institution::Record* record, BString* why);
+
+	/**
+	 * The logo of the institution (see core/InstitutionLogo.h): the item of Wikidata by the link of the record, by its ROR id, by its name; the image at Commons. A link to an item found
+	 * by the ROR id is added to the record. False, with what was missing in @p why, if there is none.
+	 */
+	bool FindLogo(institution::Record* record, institution::LogoImage* image, std::string* data, BString* why);
 
 	void LoadAccess();
 

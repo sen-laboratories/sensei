@@ -96,4 +96,26 @@ HttpFetcher::Get(const std::string& url, long maxAgeSeconds, std::string* body, 
 	return true;
 }
 
+
+bool
+HttpFetcher::GetImage(const std::string& url, std::string* data)
+{
+	if (data == NULL)
+		return false;
+	data->clear();
+	if (fLimiter != NULL)
+		fLimiter->Wait();
+	if (fDebug)
+		printf("fetching %s\n", url.c_str());
+	int status = 0;
+	const status_t result = sensei::SocketGet(url, fUserAgent, "image/*", data, &status, kTimeout);
+	if (result != B_OK) {
+		if (fDebug)
+			printf("  no image (%s, status %d)\n", strerror(result), status);
+		data->clear();
+		return false;
+	}
+	return !data->empty();
+}
+
 }	// namespace campus

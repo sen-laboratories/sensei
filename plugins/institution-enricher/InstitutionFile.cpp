@@ -19,6 +19,7 @@
 #include <sen/SenOntoPeople.h>
 
 #include "../../common/EntityFile.h"
+#include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
 #include "core/InstitutionApi.h"
 
@@ -161,6 +162,33 @@ WriteInstitution(const entry_ref& file, const institution::Record& record, bool 
 	BNodeInfo info(&node);
 	if (info.GetType(type) != B_OK || type[0] == '\0')
 		info.SetType(sen::onto::people::mime::kInstitution);
+	return B_OK;
+}
+
+
+bool
+HasThumbnail(const entry_ref& file)
+{
+	BNode node(&file);
+	return node.InitCheck() == B_OK && HasAttr(node, THUMBNAIL_ATTR_NAME);
+}
+
+
+status_t
+WriteLogo(const entry_ref& file, const std::string& imageData, const institution::LogoImage& image)
+{
+	status_t result = WriteThumbnail(&file, imageData);
+	if (result != B_OK)
+		return result;
+	// where the logo is from, and what its license asks to say
+	BNode node(&file);
+	PutString(node, attr::kLogo, image.pageUrl, true);
+	PutString(node, attr::kLogoLicense, image.license, true);
+	const std::string credit = institution::CreditOf(image);
+	if (credit.empty())
+		node.RemoveAttr(attr::kLogoCredit);
+	else
+		PutString(node, attr::kLogoCredit, credit, true);
 	return B_OK;
 }
 

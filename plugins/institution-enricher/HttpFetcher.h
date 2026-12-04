@@ -24,6 +24,8 @@ public:
 
 	/** True, with the body, for an answer of the service (2xx) or a kept one that is not older than @p maxAgeSeconds; the status is what the service said (0: no answer). */
 	bool Get(const std::string& url, long maxAgeSeconds, std::string* body, int* httpStatus);
+	/** An image (the logo): not kept on disk, the thumbnail of the file is where it is kept. */
+	bool GetImage(const std::string& url, std::string* data);
 
 private:
 	std::string				fUserAgent;

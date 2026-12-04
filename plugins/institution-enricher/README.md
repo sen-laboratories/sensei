@@ -7,7 +7,7 @@ SPDX-FileCopyrightText: 2026 SEN Labs e.U.
 *SEN Campus* looks an **institution** up in the [Research Organization Registry](https://ror.org) (ROR) and in [OpenAlex](https://openalex.org) and writes what it finds to the file. Choose **Enrich**
 on a file of the type **Institution** in Akita (a university, an institute, a library, a museum: the entity type of the ontology *SEN People*).
 
-> Data: ROR (CC0) and OpenAlex (CC0).
+> Data: ROR (CC0), OpenAlex (CC0) and Wikidata (CC0); logos from [Wikimedia Commons](https://commons.wikimedia.org), each with the license of its author (it is written to the file, see below).
 
 ## How the institution is found
 
@@ -17,10 +17,13 @@ on a file of the type **Institution** in Akita (a university, an institute, a li
    name, or if the others fit worse. Else you **choose** (the best first, with the city and the country); the question can be switched off in the settings of SEN, then (and with `--auto`) the best is
    taken, but only one that fits (the registry's choice, or the name, or a score of 0.9).
 3. OpenAlex is asked for the institution **by the id of the registry** (OpenAlex links to ROR, not the other way round): the counts and the topics.
+4. The **logo** comes from Wikidata: the item that the registry or OpenAlex links, else the item that names the ROR id (property P6782), else the one item whose name is the name of the
+   institution (an item of that name that names another ROR id is another institution and is not taken). Of the images that the item names (a small logo or icon, the logo, the seal, the coat of
+   arms) the first that is about square is taken, else the logo: a wordmark is only a thin line as an icon. The image is fetched from Wikimedia Commons in the size of a thumbnail.
 
 ## What is written
 
-What the file has is kept; *Enrich (Overwrite)* (Shift) replaces it. The counts are always the latest.
+What the file has is kept (a thumbnail, too); *Enrich (Overwrite)* (Shift) replaces it. The counts are always the latest. The icon of the file (`BEOS:ICON`) is never written.
 
 | | Attribute |
 |---|---|
@@ -31,6 +34,7 @@ What the file has is kept; *Enrich (Overwrite)* (Shift) replaces it. The counts 
 | Links: ROR, Wikidata, Wikipedia, OpenAlex, ISNI, GRID | `schema:sameAs` |
 | The 8 most frequent topics of OpenAlex, the most frequent first | `dc:subject` |
 | Works and citations (OpenAlex) | `SEN:worksCount`, `SEN:citationCount` |
+| The logo, as the **thumbnail** of the file (shown in the icon views of Akita, a list shows the icon of the type); the page of the image at Commons, its license and the credit that the license asks for | `Media:Thumbnail`, `schema:logo`, `schema:license`, `schema:creditText` |
 
 A file with no semantic type gets the type **Institution**. The attributes are those of the ontology *SEN People*.
 
@@ -50,7 +54,7 @@ pool) and the key (`api_key`) from `~/config/settings/sen/institution-enricher.s
 if the budget is used up. Without OpenAlex the institution is enriched all the same, only without the counts and the topics.
 
 Every answer is **kept on disk** (`~/config/cache/sen/institution-enricher`; the registry for a week, searches and counts for a day) and the requests are spaced; the program names itself
-(`SEN-Campus/0.1 (Haiku; https://sen-labs.org)`) and sends the **name of the institution** (and the ROR id) and the address of the settings, nothing else.
+(`SEN-Campus/0.1 (Haiku; https://sen-labs.org)`) and sends the **name of the institution** (and the ROR id) and the address of the settings, nothing else (to Wikidata and Commons: the ROR id, the name, the name of the image). The logo itself is not kept in the cache: the thumbnail is where it is kept.
 
 ## On the command line
 

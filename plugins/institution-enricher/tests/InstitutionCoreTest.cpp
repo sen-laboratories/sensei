@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "InstitutionApi.h"
+#include "InstitutionLogo.h"
 
 #ifndef FIXTURES
 #error "FIXTURES: the folder of the answers"
@@ -126,6 +127,59 @@ main()
 	CHECK(NameMatches(tu, "Technische Universit\xC3\xA4t Wien") && NameMatches(tu, "vienna university of technology") && NameMatches(tu, "TUW"));
 	CHECK(!NameMatches(tu, "University of Vienna") && !NameMatches(tu, ""));
 	CHECK(TypeText("education") == "Education" && TypeText("").empty());
+
+	// the logo: the item of Wikidata (linked, by the ROR id, by the name), the image that it names, the file at Commons
+	CHECK(WikidataIdOf(merged) == "Q689400");
+	Record unlinked;
+	CHECK(WikidataIdOf(unlinked).empty());
+	unlinked.sameAs = {"https://ror.org/04d836q62", "https://www.wikidata.org/entity/Q42"};
+	CHECK(WikidataIdOf(unlinked) == "Q42");
+	CHECK(WikidataByRorUrl("https://ror.org/04d836q62").find("srsearch=haswbstatement%3AP6782%3D04d836q62") != std::string::npos);
+	CHECK(WikidataByNameUrl("TU Wien", "de_AT").find("language=de&uselang=de&search=TU%20Wien") != std::string::npos);
+	bool answered = false;
+	CHECK(ParseWikidataRorSearch(Fixture("wikidata-ror-search.json"), &answered) == "Q689400" && answered);
+	CHECK(ParseWikidataRorSearch("{\"query\":{\"search\":[]}}", &answered).empty() && answered);
+	CHECK(ParseWikidataRorSearch("not json", &answered).empty() && !answered);
+	// (by name: only the one hit that has the name, not "TU Wien Bibliothek"; an empty name finds nothing)
+	CHECK(ParseWikidataNameSearch(Fixture("wikidata-name-search.json"), "TU Wien") == "Q689400");
+	CHECK(ParseWikidataNameSearch(Fixture("wikidata-name-search.json"), "tu-wien") == "Q689400");
+	CHECK(ParseWikidataNameSearch(Fixture("wikidata-name-search.json"), "Technische Hochschule").empty());
+	CHECK(ParseWikidataNameSearch(Fixture("wikidata-name-search.json"), "").empty());
+	CHECK(ParseWikidataNameSearch("{\"search\":[{\"id\":\"Q1\",\"label\":\"Alpha\"},{\"id\":\"Q2\",\"label\":\"alpha\"}]}", "Alpha").empty());
+
+	LogoChoice tuLogo;
+	CHECK(ParseLogoChoice(Fixture("wikidata-tuwien-claims.json"), "Q689400", &tuLogo));
+	CHECK(tuLogo.files.size() == 1 && tuLogo.files[0].file == "TU-Logo-Austria CMYK.png" && tuLogo.files[0].kind == "logo");
+	CHECK(tuLogo.rorIds.size() == 1 && tuLogo.rorIds[0] == "04d836q62");
+	CHECK(!ParseLogoChoice(Fixture("wikidata-tuwien-claims.json"), "Q34433", &tuLogo));
+	LogoChoice oxford;
+	CHECK(ParseLogoChoice(Fixture("wikidata-oxford-claims.json"), "Q34433", &oxford));
+	CHECK(oxford.files.size() == 3 && oxford.files[0].file == "University of Oxford.svg" && oxford.files[0].kind == "logo" && oxford.rorIds[0] == "052gg0110");
+	CHECK(oxford.files[1].kind == "seal" && oxford.files[2].kind == "coat of arms" && oxford.files[2].file == "Arms of University of Oxford.svg");
+
+	CHECK(LogoInfoUrl("TU-Logo-Austria CMYK.png", 256).find("titles=File%3ATU-Logo-Austria%20CMYK.png") != std::string::npos);
+	LogoImage tuImage;
+	CHECK(ParseLogoInfo(Fixture("commons-tuwien-logo.json"), &tuImage));
+	CHECK(tuImage.thumbnailUrl.compare(0, 31, "https://thumb.wikimedia.org/wik") == 0 && tuImage.mime == "image/png");
+	CHECK(tuImage.pageUrl.compare(0, 40, "https://commons.wikimedia.org/wiki/File:") == 0);
+	CHECK(tuImage.file == "TU-Logo-Austria CMYK.png" && tuImage.license == "Public domain");
+	CHECK(tuImage.width == 2151 && tuImage.height == 945 && !IsSquarish(tuImage));
+	LogoImage seal;
+	seal.width = 600;
+	seal.height = 640;
+	CHECK(IsSquarish(seal));
+	seal.height = 900;
+	CHECK(IsSquarish(seal));
+	seal.height = 901;
+	CHECK(!IsSquarish(seal));
+	CHECK(!IsSquarish(LogoImage()));
+	CHECK(tuImage.artist.compare(0, 18, "Unknown author en:") == 0);		// (the hidden copy of the name is left out)
+	CHECK(CreditOf(tuImage) == "Public domain (Wikimedia Commons)");
+	LogoImage byArtist;
+	byArtist.artist = "Jane Doe";
+	byArtist.license = "CC BY-SA 4.0";
+	CHECK(CreditOf(byArtist) == "Jane Doe, CC BY-SA 4.0 (Wikimedia Commons)");
+	CHECK(!ParseLogoInfo("{\"query\":{\"pages\":{\"-1\":{\"missing\":\"\"}}}}", &byArtist));
 
 	std::cout << gChecks << " checks, " << gFailed << " failed\n";
 	return gFailed == 0 ? 0 : 1;
