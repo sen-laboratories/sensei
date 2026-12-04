@@ -1,0 +1,19 @@
+{
+ "batchcomplete": "",
+ "query": {
+  "searchinfo": {
+   "totalhits": 1
+  },
+  "search": [
+   {
+    "ns": 0,
+    "title": "Q689400",
+    "pageid": 649487,
+    "size": 135675,
+    "wordcount": 592,
+    "snippet": "",
+    "timestamp": "2026-11-12T13:10:45Z"
+   }
+  ]
+ }
+}

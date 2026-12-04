@@ -1,0 +1,77 @@
+{
+ "entities": {
+  "Q689400": {
+   "type": "item",
+   "id": "Q689400",
+   "claims": {
+    "P154": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P154",
+       "hash": "77d8b66afb8f98ba6d291afd98c83351186b3e88",
+       "datavalue": {
+        "value": "TU-Logo-Austria CMYK.png",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      },
+      "type": "statement",
+      "id": "Q689400$38AC932E-F235-4B7B-9EC5-8E1EFA5471C2",
+      "rank": "normal"
+     }
+    ],
+    "P6782": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P6782",
+       "hash": "3a87973574d98823f000b80b03cca0a94b41ef65",
+       "datavalue": {
+        "value": "04d836q62",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      },
+      "type": "statement",
+      "id": "Q689400$1DF40052-F738-4BF4-A8CE-B81B9E9A431B",
+      "rank": "normal"
+     }
+    ],
+    "P856": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P856",
+       "hash": "147b915ef48603587a8d4934256966acbfebad74",
+       "datavalue": {
+        "value": "https://www.tuwien.ac.at",
+        "type": "string"
+       },
+       "datatype": "url"
+      },
+      "type": "statement",
+      "id": "Q689400$b671aa17-459e-7056-34d0-7f13dfcb3407",
+      "rank": "deprecated"
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P856",
+       "hash": "b5517a05b496c8934440d8d4f32ea9d331947cb3",
+       "datavalue": {
+        "value": "https://www.tuwien.at/",
+        "type": "string"
+       },
+       "datatype": "url"
+      },
+      "type": "statement",
+      "id": "Q689400$69852910-4650-dff7-6b76-910e80d7c373",
+      "rank": "normal"
+     }
+    ]
+   }
+  }
+ },
+ "success": 1
+}

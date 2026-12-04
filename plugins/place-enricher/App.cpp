@@ -30,6 +30,7 @@
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
 #include <sen/SenChoice.h>
+#include <sen/SenRelationViews.h>
 #include <sen/SenOntoSpatial.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
@@ -790,7 +791,7 @@ FindNearbyPlaces(const place::Position& position, const std::vector<entry_ref>& 
 			continue;
 		entry_ref ref;
 		while (query.GetNextRef(&ref) == B_OK) {
-			if (std::find(except.begin(), except.end(), ref) != except.end())
+			if (std::find(except.begin(), except.end(), ref) != except.end() || sen::views::IsInRelationViews(ref))
 				continue;
 			BNode node(&ref);
 			place::Hit each;

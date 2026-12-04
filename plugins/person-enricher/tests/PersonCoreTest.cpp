@@ -13,6 +13,8 @@
 #include "Sha256.h"
 #include "GravatarResolver.h"
 #include "Hunt.h"
+#include "AccountService.h"
+#include "ServiceIcons.h"
 #include "GitHubResolver.h"
 #include "FeedResolver.h"
 #include "FeedText.h"
@@ -498,12 +500,108 @@ main()
 			CHECK(Hunter::ParseHandle("").kind == Handle::kNone && Hunter::ParseHandle("two words").kind == Handle::kNone && Hunter::ParseHandle("https://x.org/a").kind == Handle::kNone);
 			CHECK(Hunter::ParseHandle("a@b@c.example").kind == Handle::kNone && Hunter::ParseHandle("@nobody@").kind == Handle::kNone);
 
+			// accounts: the service follows from the form of the handle (a server of the Fediverse, a domain of Bluesky) or from the service that found it (GitHub)
+			{
+				using robin::DescribeAccount;
+				using robin::SameAccountName;
+				const robin::AccountInfo mastodon = DescribeAccount("@Alice@Mastodon.Social");
+				CHECK(mastodon.name == "Alice@mastodon.social" && mastodon.service == "https://mastodon.social" && mastodon.profile == "https://mastodon.social/@Alice");
+				const robin::AccountInfo bluesky = DescribeAccount("@alice.bsky.social");
+				CHECK(bluesky.name == "alice.bsky.social" && bluesky.service == "https://bsky.app" && bluesky.profile == "https://bsky.app/profile/alice.bsky.social");
+				CHECK(DescribeAccount("sen-labs.org").service == "https://bsky.app");
+				const robin::AccountInfo github = DescribeAccount("alice", "github");
+				CHECK(github.service == "https://github.com" && github.profile == "https://github.com/alice");
+				CHECK(DescribeAccount("alice").service.empty() && !DescribeAccount("alice").Empty());
+				CHECK(DescribeAccount("two words").Empty() && DescribeAccount("").Empty());
+				{
+					// the address of a profile says what the account is
+					const robin::AccountInfo gh = DescribeAccount("https://github.com/alice/");
+					CHECK(gh.name == "alice" && gh.service == "https://github.com" && gh.profile == "https://github.com/alice");
+					CHECK(DescribeAccount("https://twitter.com/alice?lang=de").service == "https://x.com" && DescribeAccount("https://x.com/alice").name == "alice");
+					CHECK(DescribeAccount("https://bsky.app/profile/alice.bsky.social").name == "alice.bsky.social" && DescribeAccount("https://bsky.app/profile/alice.bsky.social").service == "https://bsky.app");
+					CHECK(DescribeAccount("https://mastodon.social/@alice").name == "alice@mastodon.social" && DescribeAccount("https://mastodon.social/@alice").kind == "fediverse");
+					CHECK(DescribeAccount("https://matrix.to/#/@alice:matrix.org").kind == "matrix" && DescribeAccount("https://matrix.to/#/@alice:matrix.org").name == "@alice:matrix.org");
+					CHECK(DescribeAccount("https://example.org/page").Empty() && DescribeAccount("ftp://github.com/alice").Empty() && DescribeAccount("https://github.com/").Empty());
+					CHECK(DescribeAccount("alice", "x").service == "https://x.com" && DescribeAccount("alice", "x").profile == "https://x.com/alice");
+					// the address of a profile without its scheme, as people write it
+					CHECK(DescribeAccount("x.com/alice").service == "https://x.com" && DescribeAccount("x.com/alice").name == "alice");
+					CHECK(DescribeAccount(" twitter.com/alice ").profile == "https://x.com/alice" && DescribeAccount("github.com/alice").service == "https://github.com");
+					CHECK(DescribeAccount("bsky.app/profile/alice.bsky.social").name == "alice.bsky.social" && DescribeAccount("mastodon.social/@alice").kind == "fediverse");
+					CHECK(DescribeAccount("matrix.to/#/@alice:matrix.org").kind == "matrix" && DescribeAccount("example.org/page").Empty() && DescribeAccount("a/b").Empty());
+					// an Account file whose handle or service was changed by hand: the page follows both
+					{
+						using robin::WireAccount;
+						CHECK(WireAccount("alice", "https://github.com").profile == "https://github.com/alice");
+						CHECK(WireAccount("alice", "GitHub").service == "https://github.com" && WireAccount("alice", "X").profile == "https://x.com/alice");
+						CHECK(WireAccount("@alice", "https://twitter.com/").profile == "https://x.com/alice");
+						CHECK(WireAccount("alice.bsky.social", "Bluesky").profile == "https://bsky.app/profile/alice.bsky.social");
+						CHECK(WireAccount("alice.bsky.social", "").service == "https://bsky.app");
+						// (a Bluesky handle that is a domain, moved to GitHub or X by the user: the chosen service wins, the domain is the login)
+						CHECK(WireAccount("senauer.ro", "GitHub").profile == "https://github.com/senauer.ro");
+						CHECK(WireAccount("senauer.ro", "https://x.com").service == "https://x.com");
+						CHECK(WireAccount("senauer.ro", "https://bsky.app").profile == "https://bsky.app/profile/senauer.ro");
+						CHECK(robin::DescribeAccount("senauer.ro").service == "https://bsky.app");
+						// a plain name on a server of the Fediverse, with or without the scheme
+						const robin::AccountInfo onServer = WireAccount("alice", "https://mastodon.social");
+						CHECK(onServer.name == "alice@mastodon.social" && onServer.profile == "https://mastodon.social/@alice" && onServer.kind == "fediverse");
+						CHECK(WireAccount("alice", "mastodon.social").profile == "https://mastodon.social/@alice");
+						// the service that was chosen wins over the form of the handle: kept as it is, without a page
+						const robin::AccountInfo chosen = WireAccount("@alice@mastodon.social", "https://x.com");
+						CHECK(chosen.service == "https://x.com" && chosen.name == "@alice@mastodon.social" && chosen.profile.empty());
+						CHECK(WireAccount("x.com/alice", "https://github.com").service == "https://github.com" && WireAccount("x.com/alice", "https://github.com").profile.empty());
+						CHECK(WireAccount("@alice:matrix.org", "Bluesky").service == "https://bsky.app");
+						// a handle that names the service that was chosen is fitted to it; without a service the handle tells it
+						CHECK(WireAccount("x.com/alice", "X").name == "alice" && WireAccount("x.com/alice", "X").profile == "https://x.com/alice");
+						CHECK(WireAccount("@alice@mastodon.social", "https://mastodon.social").profile == "https://mastodon.social/@alice");
+						CHECK(WireAccount("@alice@mastodon.social", "").service == "https://mastodon.social");
+						CHECK(WireAccount("@alice:matrix.org", "").kind == "matrix" && WireAccount("@alice:matrix.org", "Matrix").kind == "matrix");
+						// an unknown service: the name stays, without a page
+						const robin::AccountInfo forum = WireAccount("alice", "https://forum.example.org/users");
+						CHECK(forum.name == "alice" && forum.service == "https://forum.example.org/users" && forum.profile.empty());
+						// what is no handle at all is still kept with the service (the user is told), only without a service is it nothing
+						CHECK(WireAccount("two words", "GitHub").service == "https://github.com" && WireAccount("two words", "GitHub").profile.empty());
+						CHECK(WireAccount("two words", "").Empty());
+					}
+					size_t ghSize = 0;
+					CHECK(robin::ServiceIcon("https://github.com", &ghSize) != NULL && ghSize > 100);
+				}
+				{
+					const robin::AccountInfo matrixAccount = DescribeAccount(" @Alice:Matrix.example.org ");
+					size_t matrixSize = 0;
+					CHECK(matrixAccount.name == "@Alice:Matrix.example.org" && matrixAccount.service == "https://matrix.org" && matrixAccount.kind == "matrix"
+						&& matrixAccount.profile == "https://matrix.to/#/@Alice:Matrix.example.org");
+					CHECK(robin::AccountIcon(matrixAccount, &matrixSize) != NULL && matrixSize > 200 && robin::ServiceLabel(matrixAccount.service) == std::string("Matrix"));
+					CHECK(DescribeAccount("@alice:localhost").Empty() || DescribeAccount("@alice:localhost").kind != "matrix");		// (a server has a dot)
+					CHECK(SameAccountName("@alice:matrix.org", "@ALICE:Matrix.org") && !SameAccountName("@alice:matrix.org", "alice@matrix.org") && !SameAccountName("@alice:matrix.org", "@bob:matrix.org"));
+				}
+				{
+					size_t size = 0;
+					const unsigned char* icon = robin::ServiceIcon("https://bsky.app", &size);
+					CHECK(icon != NULL && size > 100 && size < 2000 && icon[0] == 'n' && icon[1] == 'c' && icon[2] == 'i' && icon[3] == 'f');	// (HVIF: "ncif")
+					const unsigned char* x = robin::ServiceIcon("https://x.com", &size);
+					CHECK(x != NULL && size > 100 && size < 2000 && x[0] == 'n' && robin::ServiceIcon("https://twitter.com", &size) == x && robin::ServiceLabel("https://x.com") == std::string("X"));
+					CHECK(robin::ServiceIcon("https://example.org", &size) == NULL && size == 0);
+					const robin::AccountInfo fedi = DescribeAccount("@alice@mastodon.social");
+					const unsigned char* mastodon = robin::AccountIcon(fedi, &size);
+					CHECK(fedi.kind == "fediverse" && mastodon != NULL && size > 200 && size < 4000 && mastodon[0] == 'n' && mastodon != x);
+					CHECK(robin::AccountIcon(DescribeAccount("@alice.bsky.social"), &size) == robin::ServiceIcon("https://bsky.app", &size));
+				}
+				CHECK(robin::ServiceLabel("https://bsky.app") == std::string("Bluesky") && robin::ServiceLabel("https://github.com/") == std::string("GitHub")
+					&& robin::ServiceLabel("https://Mastodon.Social") == std::string("mastodon.social") && robin::ServiceLabel("").empty());
+				CHECK(SameAccountName("@alice@m.example", "Alice@M.example") && SameAccountName("@Alice.bsky.social", "alice.bsky.social"));
+				CHECK(!SameAccountName("alice@m.example", "alice@other.example") && !SameAccountName("alice", "bob") && !SameAccountName("", ""));
+			}
+
 			// names: accents, case and the order of the words do not count, a middle initial costs little, another name is nothing
 			CHECK(Hunter::NameSimilarity("Gregor Rosenauer", "gregor rosenauer") == 1.0f);
 			CHECK(Hunter::NameSimilarity("Rosenauer, Gregor", "Gregor Rosenauer") == 1.0f);
 			CHECK(Hunter::NameSimilarity("Jos\xC3\xA9 Garc\xC3\xAD" "a", "Jose Garcia") == 1.0f);
 			CHECK(Hunter::NameSimilarity("Gregor B. Rosenauer", "Gregor Rosenauer") > 0.85f && Hunter::NameSimilarity("Gregor B. Rosenauer", "Gregor Rosenauer") < 1.0f);
 			CHECK(Hunter::NameSimilarity("Gregor Rosenauer", "Gregor Poynton") < 0.5f && Hunter::NameSimilarity("Gregor", "Alice") == 0);
+			// the first name alone is another person (the Threads account of "Tobias Whetton" is not "Tobias Dam"), an initial fits the word that it begins
+			CHECK(Hunter::NameSimilarity("Tobias Dam", "Tobias Whetton") == 0 && Hunter::NameSimilarity("Dam", "Tobias Dam") > 0.5f);
+			CHECK(Hunter::NameSimilarity("T. Dam", "Tobias Dam") > 0.6f && Hunter::NameSimilarity("T. Dam", "Tobias Dam") < 1.0f && Hunter::NameSimilarity("T. Dam", "Thomas Whetton") == 0);
+			CHECK(Hunter::NameSimilarity("Wang Wei", "Wei Wang") == 1.0f);
 			CHECK(Hunter::UrlEncode("Gregor Rosenauer") == "Gregor%20Rosenauer" && Hunter::UrlEncode("a+b/c") == "a%2Bb%2Fc");
 
 			// Bluesky: the search and a profile
@@ -579,6 +677,14 @@ main()
 			robin::HuntHit sen;
 			sen.service = "bluesky"; sen.id = "sen-labs.org"; sen.name = "SEN Labs";
 			CHECK(Hunter::Score(&sen, wanted) >= 0.85f);
+
+			// the ORCID iD of the file settles it, too: the Wikidata entry that has it is the person, one of the same first name is nobody
+			robin::PersonProfile dam;
+			dam.name = "Tobias Dam"; dam.orcid = "0000-0002-1111-2222";
+			robin::HuntHit entry, whetton;
+			entry.service = "wikidata"; entry.id = entry.wikidata = "Q1"; entry.name = "Tobias Dam"; entry.orcid = "0000-0002-1111-2222";
+			whetton.service = "mastodon"; whetton.id = "tobiaswhetton@threads.net"; whetton.name = "Tobias Whetton"; whetton.description = "Hello"; whetton.avatarUrl = "https://a/b.png";
+			CHECK(Hunter::Score(&entry, dam) >= 0.9f && Hunter::Score(&whetton, dam) == 0);
 
 			// a clear winner needs 0.8 and a gap of 0.25
 			std::vector<robin::HuntHit> ranked(2);

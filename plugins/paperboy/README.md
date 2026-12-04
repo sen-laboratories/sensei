@@ -86,9 +86,31 @@ The authors of an enriched paper become **people**: files of the type `entity/x-
 | [Wikidata](https://www.wikidata.org) (the entry with that ORCID iD, for notable people) | the **photo**, the birth date, the homepage and a short description if ORCID has none, the Wikipedia page | `Media:Thumbnail` (the photo, as the cover is for a book), `schema:birthDate`, `schema:sameAs` |
 | [Wikimedia Commons](https://commons.wikimedia.org) | the license and the photographer of the photo, and its page | `schema:license`, `schema:creditText`, `schema:image` |
 
-`schema:sameAs` lists the iDs of the person (ORCID, Wikidata, Wikipedia): a person is found again by the ORCID iD, anywhere on the volume, and not made twice; one without an iD is found by the name in the folder of the paper. What a person has written stays unless you overwrite (Shift on Enrich). An author without an ORCID iD is a person with the name alone.
+`schema:sameAs` lists the iDs of the person (ORCID, Wikidata, Wikipedia): a person is found again by the ORCID iD, on any volume (the Library can be on another one than the paper), and not made twice; one without an iD is found by the name in the folder of the paper. What a person has written stays unless you overwrite (Shift on Enrich). An author without an ORCID iD is a person with the name alone.
 
 The setting `authors` says which authors: `all` (the default, the first ones: *Max. number of entities to extract* in the settings of SEN, 10 by default), `orcid` (only those with an iD) or `no`. The photos are somebody else's work: their license and photographer are in the attributes, so that an application that shows the photo can say who made it.
+
+### The institutions of the authors
+
+The institutions that the paper names for an author become **institutions** (`entity/x-vnd.sen-labs.entity.institution`, in the Library like the people), and the person is *affiliated with* each of them (the *Affiliation* relation, stored at the person). Two sources say something different, and the plan joins them by the ROR iD (`core/PaperAffiliations.cpp`):
+
+- **The paper** (OpenAlex) names the institutions of the author **at the time of the paper**, with the ROR iD, the country and the type, but with no dates and no role.
+- **ORCID** lists the employments that the person keeps, with the **dates, the role and the department**, and names the institution by an id of a register, a ROR iD where it can.
+
+So an institution of the paper that ORCID has an employment at gets that employment's *Since*, *Until*, *Role* (`SEN:REL:Role`) and *Note* (the department); two positions at one institution are two affiliations. An institution of the paper that ORCID does not know is affiliated without dates. A current employment (no end date) at an institution that the paper does not name is added: it is where the person is now. So is an employment that covers the day the paper was published, though it is over now (a recent paper often has no institutions at OpenAlex: ORCID then says where the author was). A past employment elsewhere is left out: a career would make a file of every institution that a person ever worked at. A date is as exact as the person gave it (`2019` is since 1 January 2019, until 31 December 2019).
+
+Only an institution **with a ROR iD** is made: nobody is guessed from a name The institutions that the paper names, and those where an author held a position when the paper was published (ORCID dates), are also the ones that the **paper comes from**: the paper gets the relation *Source Institution* (*produced at*, `schema:sourceOrganization`, in the papers ontology) to each of them, once however many authors share the institution. The relation is stored at the paper only: an institution does not list its papers (thousands of them), they are found from the institution as *produced*. The employer that only ORCID knows is one of them only if the employment covers the day of the paper (a current job that began after the paper is not). (an affiliation that arXiv gives as a line of text stays what it is, the `schema:affiliation` of the author in `schema:author`). The file has the name, `dc:identifier` (the bare ROR iD), the country, the city (ORCID has it) and the type, and the link to the registry in `schema:sameAs`. An institution is found by its ROR iD on any volume (the paper's first), so one that the **SEN Campus** plugin enriched is not made twice, and what a file has is never overwritten: Enrich the institution to get its names, the parent organization, the topics and the counts. The setting `affiliations` switches this off.
+
+
+### How sure the relations are
+
+Every relation that Paperboy makes (Authorship, Affiliation, Source Institution) carries a **confidence** (`SEN:REL:Confidence`, 0 to 1, read as a percentage or a probability; an estimate, not a measurement). It is made of the evidence for the relation (the weights are in sento's `SenConfidence.h`, the table in `core/PaperConfidence.h`):
+
+- **Authorship:** 0.97 if the person was found by the ORCID iD that the paper gives for the author; 0.90 if the person was made from the paper's entry; 0.50 if a file of the same name was there already and nothing else is known (it may be another person of that name).
+- **Affiliation:** 0.90 if ORCID lists the employment or the paper names the institution; 0.99 if both do.
+- **Source Institution:** the institution that the paper names for an author is 0.90; an employment that has a start and an end and covers the day of the paper 0.75; one that began before it and goes on 0.55; one without dates 0.35. An author with two positions on that day gives each of them less (the paper may come from either: 0.75 becomes 0.53). The authors who are at the same institution add up, but the authors of one paper repeat each other, so each further one counts half: four authors with a current position give 0.83 where one gives 0.55.
+
+A relation that has no value was made or confirmed by a person and counts as 1; making a relation again with a higher estimate raises the value, and nothing Paperboy does lowers it or changes a confirmed one.
 
 (Wikimedia sends a header with an empty value, which is valid HTTP but which Haiku's HTTP client wrongly refuses, so Wikimedia is read over a socket, `common/SocketHttp.h`; the other services go through the client of Haiku.)
 
@@ -113,6 +135,7 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `title_search` | yes | look a paper up by its title if there is no DOI |
 | `semantic_scholar`, `dblp`, `arxiv` | yes | ask this source for a paper that OpenAlex does not know (`arxiv = no` also stops the look-up of an arXiv identifier of the document) |
 | `authors` | all | make people of the authors of an enriched paper: `all`, `orcid` (only those with an ORCID iD) or `no` |
+| `affiliations` | yes | make institutions of the affiliations of the authors (those with a ROR iD) and affiliate the person with them |
 | `max_pages` | 3 | pages from the start that are searched for a DOI |
 | `local_only` | no | extraction: only cited papers that are on this computer |
 

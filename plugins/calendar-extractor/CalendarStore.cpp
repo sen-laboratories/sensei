@@ -20,6 +20,7 @@
 
 #include <sen/Sen.h>
 #include <sen/SenAttributes.h>
+#include <sen/SenRelationViews.h>
 #include <sen/SenOntoTemporal.h>
 
 namespace calendar {
@@ -268,7 +269,7 @@ FindEventFile(const std::string& key, const entry_ref* folder, entry_ref* found,
 			continue;
 		entry_ref ref;
 		while (query.GetNextRef(&ref) == B_OK) {
-			if (IsKeptEvent(ref, key)) {
+			if (!sen::views::IsInRelationViews(ref) && IsKeptEvent(ref, key)) {
 				*found = ref;
 				return true;
 			}

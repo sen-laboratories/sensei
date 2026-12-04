@@ -34,6 +34,7 @@ public:
 
 	status_t Enrich(BMessage* message, BMessage* reply);
 	status_t EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summary);
+	status_t AddAccount(const entry_ref& person, const std::string& handle, const std::string& service);
 	/** only the posts of the person, again (the personal relation navigator asks for them): B_OK if there were posts */
 	status_t RefreshPostsOf(const entry_ref& file);
 
@@ -44,6 +45,7 @@ private:
 	void _BestPhoto(PersonProfile* profile, const HuntHit& hit);
 
 	HttpFetcher fHttp;
+	BString fHuntNote;					///< why a search for the person took nobody (--auto and nothing confirms the name), for the summary
 	Settings fSettings;					///< from the settings file, read for every file (the settings window may have changed it)
 	SettingsProvider fSettingsProvider;
 	sensei::SettingsSession fSession;
