@@ -6,6 +6,9 @@
 #include "PaperStore.h"
 
 #include <ctime>
+#include <cstring>
+#include <utility>
+#include <vector>
 
 #include <Entry.h>
 #include <MimeType.h>
@@ -321,51 +324,118 @@ void
 EnsureIndex(const entry_ref& file)
 {
 	dev_t device = file.device;
-	index_info info;
-	if (fs_stat_index(device, attr::kIdentifier, &info) == 0)
+	// (the queries for a work that is on this computer: a query needs the index of its first attribute)
+	for (const char* name : {attr::kIdentifier, attr::kArxivId}) {
+		index_info info;
+		if (fs_stat_index(device, name, &info) == 0)
+			continue;
+		if (fs_create_index(device, name, B_STRING_TYPE, 0) == 0)
+			spdlog::info("made the index {} on the volume of {}", name, file.name);
+		else
+			spdlog::debug("no index {} on the volume of {}: {}", name, file.name, strerror(errno));
+	}
+}
+
+
+namespace {
+
+/** the files that have the value in the attribute, on one volume (the paper itself and what is thrown away are not among them) */
+void
+FilesWith(const BVolume& volume, const char* attribute, const std::string& value, const entry_ref& near, std::vector<entry_ref>* hits)
+{
+	if (value.empty() || !volume.KnowsQuery() || !volume.KnowsAttr())
 		return;
-	if (fs_create_index(device, attr::kIdentifier, B_STRING_TYPE, 0) == 0)
-		spdlog::info("made the index {} on the volume of {}", attr::kIdentifier, file.name);
-	else
-		spdlog::debug("no index {} on the volume of {}: {}", attr::kIdentifier, file.name, strerror(errno));
+	BString predicate;
+	predicate << attribute << "==\"" << value.c_str() << "\"";
+	BQuery query;
+	if (query.SetVolume(&volume) != B_OK || query.SetPredicate(predicate.String()) != B_OK || query.Fetch() != B_OK)
+		return;
+	entry_ref hit;
+	while (query.GetNextRef(&hit) == B_OK) {
+		if (hit.device == near.device && hit.directory == near.directory && BString(hit.name) == near.name)
+			continue;		// the paper itself
+		if (sen::trash::IsInTrash(hit) || sen::views::IsInRelationViews(hit))
+			continue;		// (a paper that was thrown away is not the paper)
+		hits->push_back(hit);
+	}
+}
+
+bool
+IsReference(const entry_ref& file)
+{
+	BNode node(&file);
+	char type[B_MIME_TYPE_LENGTH];
+	type[0] = '\0';
+	BNodeInfo(&node).GetType(type);
+	return strcmp(type, kReferenceType) == 0;
+}
+
+}	// namespace
+
+
+bool
+FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_ref& near, entry_ref* found)
+{
+	// the own volume first, then the others
+	std::vector<BVolume> volumes;
+	BVolume own(near.device);
+	if (own.InitCheck() == B_OK)
+		volumes.push_back(own);
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.Device() != near.device)
+			volumes.push_back(volume);
+	}
+
+	const std::pair<const char*, const std::string*> keys[] = {{attr::kIdentifier, &doi}, {attr::kArxivId, &arxivId}};
+	for (const auto& key : keys) {
+		std::vector<entry_ref> hits;
+		for (const BVolume& each : volumes) {
+			FilesWith(each, key.first, *key.second, near, &hits);
+			if (!hits.empty())
+				break;
+		}
+		if (hits.empty())
+			continue;
+		*found = hits.front();
+		for (const entry_ref& hit : hits) {
+			if (IsReference(hit)) {
+				*found = hit;
+				break;
+			}
+		}
+		return true;
+	}
+	return false;
 }
 
 
 bool
 FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* found)
 {
-	BString predicate;
-	predicate << attr::kIdentifier << "==\"" << doi.c_str() << "\"";
+	return FindLocalWork(doi, "", near, found);
+}
 
-	auto search = [&](const BVolume& volume) {
-		if (!volume.KnowsQuery() || !volume.KnowsAttr())
-			return false;
-		BQuery query;
-		if (query.SetVolume(&volume) != B_OK || query.SetPredicate(predicate.String()) != B_OK || query.Fetch() != B_OK)
-			return false;
-		entry_ref hit;
-		while (query.GetNextRef(&hit) == B_OK) {
-			if (hit.device == near.device && hit.directory == near.directory && BString(hit.name) == near.name)
-				continue;		// the paper itself
-			if (sen::trash::IsInTrash(hit) || sen::views::IsInRelationViews(hit))
-				continue;		// (a paper that was thrown away is not the paper)
-			*found = hit;
-			return true;
-		}
-		return false;
-	};
 
-	BVolume own(near.device);
-	if (own.InitCheck() == B_OK && search(own))
-		return true;
-
-	BVolumeRoster roster;
-	BVolume volume;
-	while (roster.GetNextVolume(&volume) == B_OK) {
-		if (volume.Device() != near.device && search(volume))
-			return true;
+status_t
+WriteWork(BNode& node, const WorkFields& fields)
+{
+	status_t result = node.InitCheck();
+	if (result != B_OK)
+		return result;
+	PutString(node, attr::kTitle, fields.title, false);
+	PutString(node, attr::kCreator, Join(fields.authors), false);
+	PutString(node, attr::kIdentifier, fields.doi, false);
+	PutString(node, attr::kArxivId, fields.arxivId, false);
+	PutString(node, attr::kBibliographicCitation, fields.citation, false);
+	if (fields.year > 0 && !HasValue(node, attr::kDate)) {
+		time_t date = ParseDate(std::to_string(fields.year));
+		if (date != (time_t) -1)
+			node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date));
 	}
-	return false;
+	node.Sync();
+	return B_OK;
 }
 
 }	// namespace store

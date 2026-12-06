@@ -28,14 +28,16 @@ resource(0, "META:TYPE") "application/x-vnd.sen-labs.plugin";
 resource(1, "SEN:plugin:extract")  0;
 resource(2, "SEN:plugin:enrich")   1;
 resource(3, "SEN:plugin:identify") 1;
-resource(4, "SEN:plugin:navigate") 0;
+// navigate: the application of the relation Citation (works out the citations of a paper, makes the References of the cited works, opens a citation)
+resource(4, "SEN:plugin:navigate") 1;
 // whether the settings window of SEN has anything to show for this plugin (a plugin that says false is not listed there)
 resource(20, "SEN:plugin:hasSettings") true;
 
 /* defines supported file types for scanning */
 resource file_types message {
     "types" = "application/pdf",
-    "types" = "application/epub+zip"
+    "types" = "application/epub+zip",
+    "types" = "relation/x-vnd.sen-labs.relation.citation"
 };
 
 /* schema to define supported output file types (relations) and an optional mapping for the receiver.

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <set>
 
 #include <Directory.h>
@@ -29,6 +30,7 @@
 #include "PaperApi.h"
 #include "PaperAuthors.h"
 #include "PaperChoice.h"
+#include "PaperCitationItems.h"
 #include "PaperDoi.h"
 #include "PaperJson.h"
 #include "PaperKeys.h"
@@ -43,6 +45,9 @@ namespace {
 
 /** the references of one paper that are looked up: the citations of a handbook can number thousands */
 constexpr size_t kMaxReferences = 300;
+/** how many pages of a document are read for its reference list (a book or a thesis has hundreds), and how many works are taken from the list */
+constexpr int kCitationPages = 1500;
+constexpr size_t kMaxCitedWorks = 1000;
 /** a title that is sent to the search is a title, not a paragraph of the document: it leaves the computer */
 constexpr size_t kMaxSearchTitleLength = 250;
 /** a hit of the title search must be this like the title of the document */
@@ -496,6 +501,22 @@ Paperboy::_DocumentTitle(const DocumentFacts& facts) const
 
 
 status_t
+Paperboy::PrintText(const entry_ref& file)
+{
+	DocumentFacts facts;
+	BPath path(&file);
+	status_t status = ReadDocumentFacts(path.Path(), kCitationPages, &facts);
+	if (status != B_OK) {
+		std::fprintf(stderr, "could not read %s: %s\n", file.name, strerror(status));
+		return status;
+	}
+	for (size_t i = 0; i < facts.pages.size(); i++)
+		std::printf("%s%s", i > 0 ? "\f" : "", facts.pages[i].c_str());
+	return B_OK;
+}
+
+
+status_t
 Paperboy::PrintFacts(const entry_ref& file)
 {
 	DocumentFacts facts;
@@ -693,6 +714,84 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		+ (renamed ? "; the file is named after the title." : ".");
 	spdlog::info("{}: {} ({})", file->name, fSummary, doiSource);
 	return B_OK;
+}
+
+
+std::vector<CitedWork>
+Paperboy::_CitedWorksFromOpenAlex(const entry_ref& file)
+{
+	std::vector<Reference> references;
+	BNode node(&file);
+	if (!store::StoredReferences(node, &references) && !fSettings.localOnly) {
+		DocumentFacts facts;
+		bool factsRead;
+		for (const Candidate& candidate : _Candidates(file, &facts, &factsRead)) {
+			Paper paper;
+			status_t status = _LookUp(candidate.doi, &paper, false);
+			if (status == B_OK) {
+				_FetchReferences(paper, &references);
+				break;
+			}
+			if (status != B_ENTRY_NOT_FOUND)
+				break;
+		}
+	}
+
+	std::vector<CitedWork> works;
+	for (const Reference& reference : references) {
+		CitedWork work;
+		work.entry.doi = reference.doi;
+		work.entry.title = reference.title;
+		work.entry.year = reference.year;
+		work.entry.raw = reference.title;
+		if (!reference.doi.empty())
+			work.key = "doi:" + reference.doi;
+		else if (!reference.openAlexId.empty())
+			work.key = "openalex:" + reference.openAlexId;
+		else
+			continue;
+		work.places.push_back(CitationPlace());
+		works.push_back(work);
+	}
+	return works;
+}
+
+
+status_t
+Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* reply)
+{
+	if (strcmp(relationType, relation::kType) != 0)
+		return B_OK;
+
+	// the document first: its reference list, and the places in the text that cite its entries
+	BPath path(&file);
+	DocumentFacts facts;
+	status_t status = ReadDocumentFacts(path.Path(), kCitationPages, &facts);
+	if (status != B_OK)
+		return status;
+	ParsedReferences parsed = ParseReferences(facts.pages);
+	std::vector<CitedWork> works = CitedWorks(parsed, kMaxCitedWorks);
+	const char* from = "the document";
+	if (works.empty()) {
+		works = _CitedWorksFromOpenAlex(file);
+		from = "OpenAlex";
+	}
+	if (works.empty()) {
+		spdlog::info("{}: no reference list found", file.name);
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	const int32 local = citation::AddItems(file, works, reply);
+	spdlog::info("{} cites {} works ({}), {} on this computer", file.name, works.size(), from, local);
+	fSummary = std::to_string(works.size()) + " cited works from " + from + ", " + std::to_string(local) + " on this computer.";
+	return B_OK;
+}
+
+
+status_t
+Paperboy::Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
+{
+	return citation::Materialise(file, request, reply);
 }
 
 

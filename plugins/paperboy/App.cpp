@@ -5,6 +5,8 @@
 
 #include "App.h"
 #include "../../common/Notice.h"
+#include "../../common/OpenTarget.h"
+#include "../../common/RelationTarget.h"
 #include <sen/SenAbout.h>
 
 #include <cstdio>
@@ -25,6 +27,7 @@
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
+#include "PaperKeys.h"
 #include "PaperSettings.h"
 #include "Paperboy.h"
 
@@ -55,6 +58,29 @@ ReadSettings(paperboy::Settings* settings)
 	const char* email = getenv(kEmailVariable);
 	if (email != NULL && paperboy::LooksLikeEmail(email))
 		settings->email = email;
+}
+
+/** what a command line run of --resolve found: the items that the server would get */
+void
+PrintItems(const BMessage& reply)
+{
+	BMessage item;
+	for (int32 i = 0; reply.FindMessage(sensei::key::kTargets, i, &item) == B_OK; i++) {
+		entry_ref target;
+		const bool local = item.FindRef(sen::key::kTargetRef, &target) == B_OK;
+		printf("  %-28s %s", item.GetString(sen::key::kItemId, "?"), local ? target.name : item.GetString(sensei::key::kName, ""));
+		if (item.HasString(paperboy::relation::kMarker))
+			printf("  %s", item.GetString(paperboy::relation::kMarker, ""));
+		int32 start = 0, end = 0;
+		if (item.FindInt32(paperboy::relation::kPageStart, &start) == B_OK) {
+			printf("  p. %d", (int) start);
+			if (item.FindInt32(paperboy::relation::kPageEnd, &end) == B_OK)
+				printf("-%d", (int) end);
+		}
+		if (item.HasString(paperboy::relation::kSection))
+			printf("  %s", item.GetString(paperboy::relation::kSection, ""));
+		printf("\n");
+	}
 }
 
 }	// namespace
@@ -121,6 +147,7 @@ App::_PrintUsage(const char* error) const
 		"  --enrich          look the paper up and write its metadata, open access links and citations into the attributes\n"
 		"  --extract         print the papers that it cites (the default)\n"
 		"  --self            ask for the contained relations (a paper has none)\n"
+		"  --citations       print the works that the paper cites (its reference list and where the text cites them), as the server gets them\n"
 		"  --local           extract: only the cited papers that are on this computer\n"
 		"  --rename          enrich: rename the file after its title (the default, see the settings rename and rename_pattern)\n"
 		"  --no-rename       enrich: keep the name of the file\n"
@@ -128,6 +155,7 @@ App::_PrintUsage(const char* error) const
 		"  --email <address> address for the polite pool of OpenAlex and Unpaywall (or " << kEmailVariable << ")\n"
 		"  --auto            enrich: if several papers have the title, take the best without asking (see the setting choose)\n"
 		"  --no-unpaywall    do not ask Unpaywall, use the open access data of OpenAlex\n"
+		"  --text            print the text of all pages (a form feed between them), what the reference list is read from\n"
 		"  --facts           print what is read from the beginning of the document (the fields, the title, the first page)\n"
 		"  --debug           print the reply\n"
 		"\n"
@@ -142,7 +170,7 @@ App::ArgvReceived(int32 argc, char** argv)
 	fNotify = false;		// a person at the command line reads the output
 	fCommandLine = true;
 	uint32 what = sensei::cmd::kExtract;
-	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false;
+	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false;
 	std::vector<std::string> files;
 
 	for (int32 i = 1; i < argc; i++) {
@@ -157,6 +185,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			what = sensei::cmd::kEnrich;
 		} else if (strcmp(arg, "--extract") == 0) {
 			what = sensei::cmd::kExtract;
+		} else if (strcmp(arg, "--citations") == 0) {
+			what = sensei::cmd::kResolve;
 		} else if (strcmp(arg, sensei::kOptionSelf) == 0) {
 			self = true;
 		} else if (strcmp(arg, "--local") == 0) {
@@ -167,6 +197,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			noRename = true;
 		} else if (strcmp(arg, "--facts") == 0) {
 			facts = true;
+		} else if (strcmp(arg, "--text") == 0) {
+			text = true;
 		} else if (strcmp(arg, "--overwrite") == 0) {
 			overwrite = true;
 		} else if (strcmp(arg, "--auto") == 0) {
@@ -216,6 +248,10 @@ App::ArgvReceived(int32 argc, char** argv)
 			fExitCode = 1;
 			continue;
 		}
+		if (text) {
+			_Service()->PrintText(ref);
+			continue;
+		}
 		if (facts) {
 			_Service()->PrintFacts(ref);
 			continue;
@@ -224,6 +260,8 @@ App::ArgvReceived(int32 argc, char** argv)
 		message.AddRef("refs", &ref);
 		message.AddBool(sen::conf::kSelf, self);
 		message.AddBool("wipe", overwrite);
+		if (what == sensei::cmd::kResolve)
+			message.AddString(sen::key::kRelationType, paperboy::relation::kType);
 		_Handle(&message);
 	}
 	Quit();
@@ -233,7 +271,26 @@ App::ArgvReceived(int32 argc, char** argv)
 void
 App::RefsReceived(BMessage* message)
 {
-	// B_REFS_RECEIVED is how the server asks for the extraction
+	// B_REFS_RECEIVED is how the server asks for the extraction; a double click on the file of a citation (this plugin is the application of the type) opens the work that is cited
+	entry_ref first;
+	if (message->FindRef("refs", &first) == B_OK) {
+		// an item of a menu is the target with the properties of the relation: it is opened, never enriched
+		if (message->HasMessage(sen::key::kRelationProperties)) {
+			sensei::OpenTarget(first);
+			Quit();
+			return;
+		}
+		bool found = true;
+		const entry_ref target = sensei::RelationTarget(first, &found);
+		if (!(target == first)) {
+			if (found)
+				sensei::OpenTarget(target);
+			else
+				std::cerr << first.name << ": nothing to open (the target of the relation is gone)." << std::endl;
+			Quit();
+			return;
+		}
+	}
 	_ReloadSettings();
 	_Handle(message);
 	Quit();
@@ -263,6 +320,8 @@ App::MessageReceived(BMessage* message)
 		case sensei::cmd::kIdentify:
 		case sensei::cmd::kEnrich:
 		case sensei::cmd::kExtract:
+		case sensei::cmd::kResolve:
+		case sensei::cmd::kMaterialise:
 			_ReloadSettings();
 			_Handle(message);
 			Quit();
@@ -315,6 +374,14 @@ App::_Handle(BMessage* message)
 			else if (!_Service()->Summary().empty())
 				std::cout << _Service()->Summary() << std::endl;
 			break;
+		case sensei::cmd::kResolve:
+			result = _Service()->Resolve(ref, message->GetString(sen::key::kRelationType, ""), &reply);
+			if (fCommandLine && result == B_OK)
+				PrintItems(reply);
+			break;
+		case sensei::cmd::kMaterialise:
+			result = _Service()->Materialise(ref, *message, &reply);
+			break;
 		default:
 			result = _Service()->Extract(ref, message->GetBool(sen::conf::kSelf, false), &reply);
 			break;
@@ -322,7 +389,7 @@ App::_Handle(BMessage* message)
 
 	// the result of the plugin is an int32 status_t (the server reads it), with a text for people and logs
 	reply.AddInt32(sensei::key::kResult, result);
-	reply.AddString(sen::key::kDetail, (what == sensei::cmd::kEnrich && !_Service()->Summary().empty()) ? _Service()->Summary().c_str()
+	reply.AddString(sen::key::kDetail, ((what == sensei::cmd::kEnrich || what == sensei::cmd::kResolve) && !_Service()->Summary().empty()) ? _Service()->Summary().c_str()
 		: (result == B_ENTRY_NOT_FOUND ? "no paper found" : strerror(result)));
 
 	if (result != B_OK && result != B_CANCELED)

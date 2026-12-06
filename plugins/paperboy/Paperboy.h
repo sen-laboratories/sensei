@@ -13,6 +13,7 @@
 #include <sen/SenChoice.h>
 
 #include "PaperApi.h"
+#include "PaperCitations.h"
 #include "PaperHttp.h"
 #include "PaperModel.h"
 #include "PaperSettings.h"
@@ -38,6 +39,15 @@ public:
 	/** @param self contained relations are wanted: a paper has none, the reply stays empty */
 	status_t					Extract(const entry_ref& file, bool self, BMessage* reply);
 
+	/**
+	 * The relation Citation of the paper (sensei::cmd::kResolve): the reference list and the places in the text that cite its entries, read from the document (no network); OpenAlex's list
+	 * of cited works only if the document has no list that can be read. @p reply gets the items, see paperboy::citation::AddItems().
+	 * @return B_OK, B_ENTRY_NOT_FOUND if the paper cites nothing that can be found, an error if the document cannot be read
+	 */
+	status_t					Resolve(const entry_ref& file, const char* relationType, BMessage* reply);
+	/** The References of the cited works that the server asks for (sensei::cmd::kMaterialise). */
+	status_t					Materialise(const entry_ref& file, const BMessage& request, BMessage* reply);
+
 	const paperboy::Settings&	GetSettings() const { return fSettings; }
 
 	/** What the last request found or why it found nothing, in a sentence for people (a notification, a reply detail). */
@@ -47,6 +57,8 @@ public:
 
 	/** Prints what is read from the beginning of the document (fields, the title-like text, the first page): what a lookup works with. */
 	status_t					PrintFacts(const entry_ref& file);
+	/** Prints the text of all pages, a form feed between them (the input of the reference parser: for fixtures and for finding out why a list is not read). */
+	status_t					PrintText(const entry_ref& file);
 
 private:
 	/** a DOI and where it was found, see paperboy::source */
@@ -77,6 +89,8 @@ private:
 									const char** how);
 	/** The user says which of several papers is the one (a window), -1 if none was chosen. */
 	int32						_AskWhich(const std::vector<sen::Candidate>& candidates);
+	/** The works that the paper of a file cites, as OpenAlex has them (what the file stored, else asked), for a document whose reference list cannot be read. */
+	std::vector<paperboy::CitedWork> _CitedWorksFromOpenAlex(const entry_ref& file);
 	/** The works that a paper cites, with DOI and title where OpenAlex has them. */
 	void						_FetchReferences(const paperboy::Paper& paper, std::vector<paperboy::Reference>* references);
 	/** @return true if the file was renamed after the pattern of the settings */

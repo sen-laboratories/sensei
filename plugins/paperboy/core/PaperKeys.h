@@ -35,6 +35,8 @@ inline constexpr char kUrl[]           = "schema:url";			///< the landing page o
 inline constexpr char kContentUrl[]    = "schema:contentUrl";	///< the direct link to the PDF of the best open access copy
 inline constexpr char kOaStatus[]      = "SEN:oaStatus";		///< gold, green, hybrid, bronze, diamond or closed
 inline constexpr char kCitationCount[] = "SEN:citationCount";	///< B_INT32_TYPE, how often others cite the paper
+inline constexpr char kArxivId[]       = "SEN:arxivId";			///< the arXiv id without the version
+inline constexpr char kBibliographicCitation[] = "dcterms:bibliographicCitation";	///< the work as the reference list of a paper cites it
 inline constexpr char kState[]         = "paperboy:state";		///< message: what the plugin found out (see the key namespace)
 }
 
@@ -75,6 +77,19 @@ inline constexpr char kDoiNotFound[]   = "doi_not_found";
 inline constexpr char kNotInOpenAlex[] = "not_in_openalex";
 inline constexpr char kTitleFromDocument[] = "title_from_document";	///< not found online; the title is the one of the document
 }
+
+/** The properties of an item of the relation Citation (one set for each place in the text that cites the work). */
+namespace relation {
+inline constexpr char kType[]          = "relation/x-vnd.sen-labs.relation.citation";
+inline constexpr char kMarker[]        = "SEN:REL:marker";		///< "[12]", "Vaswani et al. 2017"
+inline constexpr char kYear[]          = "SEN:REL:year";		///< B_INT32_TYPE
+inline constexpr char kPageStart[]     = "schema:pageStart";	///< B_INT32_TYPE, a page of the cited work (its own numbering)
+inline constexpr char kPageEnd[]       = "schema:pageEnd";		///< B_INT32_TYPE, none for `p. 46ff`
+inline constexpr char kSection[]       = "SEN:REL:section";		///< "Section 3.2", "Chapter 2"
+}
+
+/** The type of the entity that a cited work becomes. */
+inline constexpr char kReferenceType[] = "entity/x-vnd.sen-labs.entity.reference";
 
 /** Where the DOI came from, in the order of how much it is trusted (values of key::kDoiSource). */
 namespace source {

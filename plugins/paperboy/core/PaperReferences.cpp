@@ -183,6 +183,21 @@ IsInitials(std::string word)
 
 // ---- the text of a page
 
+/** whether a line goes on with the address that the line before it ended in the middle of ("e.aeg1895 (cit. on p. 2)" after "10.1126/scienc"): its first word is no prose, it has a digit or a dot inside */
+bool
+ContinuesAddress(const std::string& line)
+{
+	size_t end = line.find(' ');
+	const std::string word = line.substr(0, end);
+	if (word.empty() || !(IsLowerAscii(word[0]) || IsDigit(word[0])))
+		return false;
+	for (size_t i = 0; i < word.size(); i++) {
+		if (IsDigit(word[i]) || (word[i] == '.' && i > 0 && i + 1 < word.size()))
+			return true;
+	}
+	return false;
+}
+
 /**
  * The lines of a page joined to one text: blanks squeezed, a word that is hyphenated at the end of a line is whole again (`Subra-` and `mahmian`), and so is
  * a DOI or address that was broken after a slash or a dash.
@@ -206,7 +221,7 @@ JoinLines(const std::vector<std::string>& lines)
 		if (last == '-' && out.size() >= 2 && IsLetter(out[out.size() - 2]) && IsLowerAscii(line[0]) && !addressLike) {
 			out.pop_back();
 			out += line;
-		} else if (addressLike && (std::strchr("/-_=&?", last) || (last == '.' && IsDigit(line[0])))) {
+		} else if (addressLike && (std::strchr("/-_=&?", last) || (last == '.' && IsDigit(line[0])) || ContinuesAddress(line))) {
 			out += line;
 		} else {
 			out += ' ';
@@ -216,9 +231,33 @@ JoinLines(const std::vector<std::string>& lines)
 	return out;
 }
 
-std::vector<std::string>
-Lines(const std::string& text)
+/** zero width spaces (a numbered list has them after "1.") and non breaking blanks are blanks, a soft hyphen is nothing */
+std::string
+NormalizeInvisible(const std::string& text)
 {
+	std::string out;
+	out.reserve(text.size());
+	for (size_t i = 0; i < text.size();) {
+		if (StartsWith(text, "\xE2\x80\x8B", i) || StartsWith(text, "\xE2\x80\x8C", i) || StartsWith(text, "\xE2\x80\x8D", i) || StartsWith(text, "\xE2\x81\xA0", i)
+				|| StartsWith(text, "\xEF\xBB\xBF", i)) {
+			out += ' ';
+			i += 3;
+		} else if (StartsWith(text, "\xC2\xA0", i)) {
+			out += ' ';
+			i += 2;
+		} else if (StartsWith(text, "\xC2\xAD", i)) {
+			i += 2;
+		} else {
+			out += text[i++];
+		}
+	}
+	return out;
+}
+
+std::vector<std::string>
+Lines(const std::string& raw)
+{
+	const std::string text = NormalizeInvisible(raw);
 	std::vector<std::string> lines;
 	size_t start = 0;
 	for (size_t i = 0; i <= text.size(); i++) {
@@ -695,12 +734,14 @@ FindYear(const std::string& text)
 			}
 		}
 	}
-	found = YearAt();
+	// (the year that stands alone: the last one, a number in the title ("AI 2027, Apr. 2025") comes before it)
+	YearAt last;
 	for (size_t i = 0; i + 3 < text.size(); i++) {
-		if (YearAtPosition(text, i, &found))
-			return found;
+		YearAt here;
+		if (YearAtPosition(text, i, &here))
+			last = here;
 	}
-	return YearAt();
+	return last;
 }
 
 /** a text without its addresses (`https://...`, `doi:...`, `10.1038/...`, `arXiv:...`): what the year and the title are looked for in */
@@ -765,6 +806,14 @@ FindVancouverAuthorEnd(const std::string& text)
 	size_t dot = text.find(". ");
 	if (dot == std::string::npos || dot > 400)
 		return std::string::npos;
+	// ("Horace B. Barlow. Possible...", "Daniel D. Johnson, Ayoub El Hanchi, ...": the word after the dot goes on with the names, "Wang L. Short report." has the title there)
+	{
+		size_t next = dot + 2;
+		size_t nextEnd = text.find(' ', next);
+		const std::string word = text.substr(next, nextEnd == std::string::npos ? std::string::npos : nextEnd - next);
+		if (!word.empty() && (word.back() == ',' || word.back() == '.'))
+			return std::string::npos;
+	}
 	std::string head = text.substr(0, dot);
 	bool etAl = false;
 	if (head.size() > 6 && head.compare(head.size() - 6, 6, ", et al") == 0) {
@@ -792,11 +841,121 @@ FindVancouverAuthorEnd(const std::string& text)
 }	// namespace
 
 
+namespace {
+
+/** "(cit. on p. 2)", "(cited on pages 2, 3)": what LaTeX's backref puts after an entry, no part of it */
+std::string
+RemoveBackReferences(std::string text)
+{
+	for (const char* marker : {"(cit. on", "(cited on", "(zitiert auf"}) {
+		size_t at;
+		while ((at = text.find(marker)) != std::string::npos) {
+			size_t close = text.find(')', at);
+			if (close == std::string::npos || close - at > 60)
+				break;
+			text.erase(at, close - at + 1);
+		}
+	}
+	return Trim(text);
+}
+
+/** a title without the month that stood before the year, and without punctuation at its ends */
+std::string
+TrimTitle(const std::string& text)
+{
+	std::string title = TrimPunctuation(text);
+	while (!title.empty() && (title.back() == '(' || title.back() == '[' || title.back() == ' '))
+		title.pop_back();
+	static const char* const months[] = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "january", "february", "march", "april", "june",
+		"july", "august", "september", "october", "november", "december", nullptr};
+	size_t blank = title.find_last_of(' ');
+	if (blank != std::string::npos) {
+		std::string last = LowerAscii(title.substr(blank + 1));
+		if (!last.empty() && last.back() == '.')
+			last.pop_back();
+		for (int i = 0; months[i] != nullptr; i++) {
+			if (last == months[i]) {
+				title = TrimPunctuation(title.substr(0, blank));
+				break;
+			}
+		}
+	}
+	return title;
+}
+
+/** Whether a segment between commas can be the name of an author: up to four words that are capitalized, initials, particles or the words that join names. */
+bool
+IsNameLike(const std::string& segment)
+{
+	std::vector<std::string> words = Words(segment);
+	// ("S. G. Hatch et al." is one name)
+	bool etAl = false;
+	while (words.size() >= 2 && (words.back() == "al." || words.back() == "al") && words[words.size() - 2] == "et") {
+		words.resize(words.size() - 2);
+		etAl = true;
+	}
+	if (etAl && words.empty())
+		return true;
+	size_t counted = 0;
+	for (const std::string& word : words) {
+		const std::string lower = LowerAscii(word);
+		if (lower != "and" && lower != "&" && lower != "und")
+			counted++;
+	}
+	if (words.empty() || counted > 4)
+		return false;
+	for (std::string word : words) {
+		while (!word.empty() && std::strchr(".,;", word.back()))
+			word.pop_back();
+		if (word.empty())
+			continue;
+		const std::string lower = LowerAscii(word);
+		if (lower == "and" || lower == "&" || lower == "und" || lower == "et" || lower == "al" || lower == "jr" || lower == "sr")
+			continue;
+		if (IsInitials(word) || IsParticle(word) || IsCapital(word[0]))
+			continue;
+		return false;
+	}
+	return true;
+}
+
+/** Where the names at the start of an entry end: the start of the first part (between commas) that is no name, or npos if all of it can be names. */
+size_t
+NameRunEnd(const std::string& joined)
+{
+	// ("A and B" are two names: the blank before the word that joins them is a comma, the length stays)
+	std::string text = joined;
+	for (const char* connector : {" and ", " & ", " und "}) {
+		size_t at = 0;
+		while ((at = text.find(connector, at)) != std::string::npos) {
+			text[at] = ',';
+			at++;
+		}
+	}
+	size_t start = 0;
+	while (start < text.size()) {
+		size_t comma = text.find(',', start);
+		const size_t end = comma == std::string::npos ? text.size() : comma;
+		const std::string segment = text.substr(start, end - start);
+		if (!Trim(segment).empty() && !IsNameLike(segment))
+			return start;
+		if (comma == std::string::npos)
+			break;
+		start = comma + 1;
+		while (start < text.size() && text[start] == ' ')
+			start++;
+	}
+	return std::string::npos;
+}
+
+}	// namespace
+
+
 ReferenceEntry
 ParseReferenceEntry(const std::string& text)
 {
 	ReferenceEntry entry;
-	entry.raw = SqueezeBlanks(text);
+	entry.raw = RemoveBackReferences(SqueezeBlanks(text));
 	const std::string& raw = entry.raw;
 
 	std::vector<std::string> dois = FindDois(raw);
@@ -806,8 +965,13 @@ ParseReferenceEntry(const std::string& text)
 	if (!arxiv.empty())
 		entry.arxivId = arxiv[0];
 
-	// the year and the title are looked for in the text without addresses; the positions are those of this text
-	const std::string clean = WithoutAddresses(raw);
+	// the year and the title are looked for in the text without addresses and without the day it was read ("Accessed 10 September 2026"); the positions are those of this text
+	std::string clean = WithoutAddresses(raw);
+	for (const char* marker : {"Accessed", "accessed", "Retrieved", "retrieved", "Last visited", "Zugriff"}) {
+		size_t at = clean.find(marker);
+		if (at != std::string::npos && at > 0)
+			clean.resize(at);
+	}
 	const YearAt year = FindYear(clean);
 	entry.year = year.year;
 	entry.yearSuffix = year.suffix;
@@ -832,6 +996,12 @@ ParseReferenceEntry(const std::string& text)
 				break;
 			}
 		}
+	}
+	// "A. M. Turing, Intelligent machinery, a heretical theory, 1951": the authors are the names, the title starts with the first part that is no name
+	if (!vancouver) {
+		const size_t run = NameRunEnd(clean.substr(0, authorEnd));
+		if (run != std::string::npos)
+			authorEnd = run;
 	}
 	// (an entry that has no year, no quote and no sentence has only its authors: not an entry that can be read)
 	std::string block = clean.substr(0, std::min(authorEnd, clean.size()));
@@ -900,7 +1070,10 @@ ParseReferenceEntry(const std::string& text)
 			break;
 		}
 	}
-	entry.title = TrimPunctuation(clean.substr(at, end - at));
+	// (a title that ends where the year comes: "Title, Sep. 2026 (cit. on p. 2)")
+	if (year.start != std::string::npos && year.start > at && year.start < end)
+		end = year.start;
+	entry.title = TrimTitle(clean.substr(at, end - at));
 	return entry;
 }
 
@@ -1057,6 +1230,9 @@ bool
 LooksComplete(const std::string& text)
 {
 	if (text.empty())
+		return false;
+	// ("Jeff Z." at the end of a line: the names go on in the next one)
+	if (text.size() >= 2 && text.back() == '.' && IsUpperAscii(text[text.size() - 2]) && (text.size() == 2 || !IsLetter(text[text.size() - 3])))
 		return false;
 	char last = text.back();
 	return last == '.' || last == ')' || IsDigit(last) || last == ']' || last == '?' || last == '!' || last == '"' || StartsWith(text.substr(text.size() > 3 ? text.size() - 3 : 0), "\xE2\x80\x9D");
@@ -1330,15 +1506,26 @@ FindClose(const std::string& text, size_t open)
 }
 
 void
-FindNumberedCitations(const std::string& text, int page, const ParsedReferences& parsed, const EntryIndex& index, std::vector<TextCitation>* out)
+FindNumberedCitations(const std::string& text, int page, const ParsedReferences& parsed, const EntryIndex& index, const char* openers, std::vector<TextCitation>* out)
 {
-	for (size_t open = text.find('['); open != std::string::npos; open = text.find('[', open + 1)) {
+	for (size_t open = text.find_first_of(openers); open != std::string::npos; open = text.find_first_of(openers, open + 1)) {
 		size_t close = FindClose(text, open);
 		if (close == std::string::npos || close == open + 1)
 			continue;
 		std::string content = text.substr(open + 1, close - open - 1);
 		if (!IsDigit(content[0]))
 			continue;
+		// (a number in parentheses is a citation only as a plain list of numbers: "(1)", "(2, 3)", "(4-6)", never "(1999)" or "(p. 3)")
+		if (text[open] == '(') {
+			bool plain = true;
+			for (size_t i = 0; i < content.size(); i++) {
+				const bool dash = StartsWith(content, "\xE2\x80\x93", i);
+				if (!IsDigit(content[i]) && !std::strchr(", -", content[i]) && !dash && !((unsigned char) content[i] >= 0x80 && i > 0))
+					plain = false;
+			}
+			if (!plain)
+				continue;
+		}
 		std::vector<std::pair<int, Pinpoint>> found;			// number, pinpoint
 		bool valid = true;
 		int lastStart = -1;
@@ -1404,7 +1591,7 @@ FindNumberedCitations(const std::string& text, int page, const ParsedReferences&
 			TextCitation citation;
 			citation.entry = (int) entry->second;
 			citation.page = page;
-			citation.marker = "[" + std::to_string(each.first) + "]";
+			citation.marker = (text[open] == '(' ? "(" : "[") + std::to_string(each.first) + (text[open] == '(' ? ")" : "]");
 			citation.pinpoint = each.second;
 			out->push_back(citation);
 		}
@@ -1512,15 +1699,22 @@ ParseReferences(const std::vector<std::string>& pages)
 			index.byNumber[parsed.entries[i].number] = i;
 	}
 	// the text before the list: the pages before, and the lines of the page of the heading that come before it
+	std::vector<std::string> pageTexts;
 	for (size_t p = 0; p <= (size_t) headingPage; p++) {
 		std::vector<std::string> lines = pageLines[p];
 		if (p == (size_t) headingPage)
 			lines.resize(headingLine);
 		const std::string text = JoinLines(lines);
 		if (parsed.numbered)
-			FindNumberedCitations(text, (int) p + 1, parsed, index, &parsed.citations);
+			FindNumberedCitations(text, (int) p + 1, parsed, index, "[", &parsed.citations);
 		else
 			FindAuthorYearCitations(text, (int) p + 1, parsed.entries, &parsed.citations);
+		pageTexts.push_back(text);
+	}
+	// a document that cites with numbers in parentheses (Science: "(1, 2)") has none in brackets; where there are some, "(1)" is an equation or a list
+	if (parsed.numbered && parsed.citations.empty()) {
+		for (size_t p = 0; p < pageTexts.size(); p++)
+			FindNumberedCitations(pageTexts[p], (int) p + 1, parsed, index, "(", &parsed.citations);
 	}
 	return parsed;
 }

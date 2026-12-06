@@ -1,0 +1,180 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "PaperCitationItems.h"
+
+#include <string.h>
+
+#include <Directory.h>
+#include <Node.h>
+#include <String.h>
+
+#include <sen/Sen.h>
+#include <sen/SenList.h>
+#include <sen/Sensei.h>
+#include <spdlog/spdlog.h>
+
+#include "../../common/EntityFile.h"
+#include "PaperKeys.h"
+#include "PaperStore.h"
+
+namespace paperboy {
+namespace citation {
+
+namespace {
+
+/** the properties of one place of the citation */
+void
+AddPlace(BMessage* item, const CitationPlace& place, int year)
+{
+	if (!place.marker.empty())
+		item->AddString(relation::kMarker, place.marker.c_str());
+	if (year > 0)
+		item->AddInt32(relation::kYear, year);
+	if (place.pinpoint.pageStart > 0)
+		item->AddInt32(relation::kPageStart, place.pinpoint.pageStart);
+	if (place.pinpoint.pageEnd > 0)
+		item->AddInt32(relation::kPageEnd, place.pinpoint.pageEnd);
+	if (!place.pinpoint.section.empty())
+		item->AddString(relation::kSection, place.pinpoint.section.c_str());
+}
+
+/** what the list says of the work: the fields that a Reference is made from */
+void
+AddWork(BMessage* item, const ReferenceEntry& entry)
+{
+	if (!entry.title.empty())
+		item->AddString(attr::kTitle, entry.title.c_str());
+	if (!entry.authors.empty()) {
+		std::vector<std::string> names = entry.authors;
+		item->AddString(attr::kCreator, sen::list::Join(names, attr::kListSeparator).c_str());
+	}
+	if (!entry.doi.empty())
+		item->AddString(attr::kIdentifier, entry.doi.c_str());
+	if (!entry.arxivId.empty())
+		item->AddString(attr::kArxivId, entry.arxivId.c_str());
+	if (!entry.raw.empty())
+		item->AddString(attr::kBibliographicCitation, entry.raw.c_str());
+}
+
+/** a name for a file: no more than @p limit bytes, cut at the end of a character */
+std::string
+FileName(const std::string& text, size_t limit)
+{
+	std::string name = text;
+	if (name.size() > limit) {
+		name.resize(limit);
+		while (!name.empty() && ((unsigned char) name.back() & 0xC0) == 0x80)
+			name.pop_back();
+		if (!name.empty() && (unsigned char) name.back() >= 0xC0)
+			name.pop_back();
+	}
+	while (!name.empty() && (name.back() == ' ' || name.back() == '.'))
+		name.pop_back();
+	return name;
+}
+
+}	// namespace
+
+
+int32
+AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* reply)
+{
+	store::EnsureIndex(file);
+	int32 local = 0;
+	for (const CitedWork& work : works) {
+		entry_ref target;
+		const bool isLocal = store::FindLocalWork(work.entry.doi, work.entry.arxivId, file, &target);
+		if (isLocal)
+			local++;
+		bool first = true;
+		for (const CitationPlace& place : work.places) {
+			BMessage item;
+			item.AddString(sen::key::kItemId, work.key.c_str());
+			item.AddString(sensei::key::kName, WorkLabel(work.entry).c_str());
+			if (isLocal)
+				item.AddRef(sen::key::kTargetRef, &target);
+			else if (first)
+				AddWork(&item, work.entry);
+			AddPlace(&item, place, work.entry.year);
+			reply->AddMessage(sensei::key::kTargets, &item);
+			first = false;
+		}
+	}
+	return local;
+}
+
+
+status_t
+Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
+{
+	BMessage libraries;
+	request.FindMessage(sensei::key::kLibraries, &libraries);
+	entry_ref folder;
+	bool haveFolder = libraries.FindRef(kReferenceType, &folder) == B_OK;
+	if (!haveFolder) {
+		BEntry entry(&file), parent;
+		haveFolder = entry.GetParent(&parent) == B_OK && parent.GetRef(&folder) == B_OK;
+	}
+	if (!haveFolder)
+		return B_ERROR;
+
+	int32 made = 0, found = 0;
+	BMessage item;
+	for (int32 index = 0; request.FindMessage(sensei::key::kItems, index, &item) == B_OK; index++) {
+		const std::string key = item.GetString(sen::key::kItemId, "");
+		if (key.empty())
+			continue;
+		store::WorkFields fields;
+		fields.title = item.GetString(attr::kTitle, "");
+		fields.doi = item.GetString(attr::kIdentifier, "");
+		fields.arxivId = item.GetString(attr::kArxivId, "");
+		fields.citation = item.GetString(attr::kBibliographicCitation, "");
+		fields.year = item.GetInt32(relation::kYear, 0);
+		const char* authors = item.GetString(attr::kCreator, "");
+		fields.authors = sen::list::Split(authors, attr::kListSeparator);
+
+		// the work may be a file by now (the paper was added after the list was read)
+		entry_ref entity;
+		if (store::FindLocalWork(fields.doi, fields.arxivId, file, &entity)) {
+			found++;
+		} else {
+			const std::string label = item.GetString(sensei::key::kName, "");
+			std::string name = FileName(!fields.title.empty() ? fields.title : (!label.empty() ? label : fields.citation), 120);
+			if (name.empty())
+				continue;
+			const std::string disambiguator = fields.year > 0 ? std::to_string(fields.year) : key.substr(0, 12);
+			bool created = false;
+			status_t status = sensei::FindOrCreateEntityFile(file, kReferenceType, name.c_str(), disambiguator.c_str(),
+				[&](BNode& node) {
+					BString value;
+					if (!fields.doi.empty() && node.ReadAttrString(attr::kIdentifier, &value) == B_OK)
+						return fields.doi == value.String();
+					if (!fields.arxivId.empty() && node.ReadAttrString(attr::kArxivId, &value) == B_OK)
+						return fields.arxivId == value.String();
+					return node.ReadAttrString(attr::kTitle, &value) == B_OK && fields.title == value.String();
+				}, &entity, &created, &folder);
+			if (status != B_OK) {
+				spdlog::warn("no file for {}: {}", name, strerror(status));
+				continue;
+			}
+			BNode node(&entity);
+			store::WriteWork(node, fields);
+			if (created)
+				made++;
+			else
+				found++;
+		}
+		BMessage target;
+		target.AddRef(sen::key::kTargetRef, &entity);
+		target.AddString(sen::key::kItemId, key.c_str());
+		reply->AddMessage(sensei::key::kTargets, &target);
+	}
+	spdlog::info("{}: {} reference(s) made, {} found", file.name, made, found);
+	return B_OK;
+}
+
+}	// namespace citation
+}	// namespace paperboy

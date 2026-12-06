@@ -55,6 +55,25 @@ status_t WriteDocumentTitle(BNode& node, const std::string& title, bool overwrit
  */
 bool FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* found);
 
+/**
+ * @brief The file on this computer that is the work that a paper cites: found by its DOI (dc:identifier), else its arXiv id (SEN:arxivId), on the volume of @p near first, then on all.
+ * A Reference (an entity) is taken before a file of a paper. Not the paper itself, not what is in the Trash.
+ */
+bool FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_ref& near, entry_ref* found);
+
+/** @brief The fields that a cited work gets as an entity of the type Reference (what the reference list of the citing paper says of it). */
+struct WorkFields {
+	std::string title;
+	std::vector<std::string> authors;			///< family names
+	int year = 0;
+	std::string doi;
+	std::string arxivId;
+	std::string citation;						///< the entry as it stands in the list
+};
+
+/** @brief Writes the fields into the attributes of a Reference that was just made (what is empty is not written; what is there is kept). */
+status_t WriteWork(BNode& node, const WorkFields& fields);
+
 /** @brief Makes the BFS index of dc:identifier on the volume of a file, which queries for local papers need. Harmless if it exists. */
 void EnsureIndex(const entry_ref& file);
 

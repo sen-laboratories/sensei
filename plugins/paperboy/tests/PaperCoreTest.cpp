@@ -16,6 +16,7 @@
 #include "PaperApi.h"
 #include "PaperDate.h"
 #include "PaperChoice.h"
+#include "PaperCitations.h"
 #include "PaperConfidence.h"
 #include "PaperDoi.h"
 #include "PaperJson.h"
@@ -941,8 +942,12 @@ TestReferencesNumbered()
 		CHECK_EQ(vancouver.entries[0].doi, "10.1056/nejmoa1000001");
 		CHECK(vancouver.entries[1].authors[0] == "M\xC3\xBCller" && vancouver.entries[2].etAl);
 	}
-	// [1,3] and [2, 4-5]; the "(1)" in the text is not a marker
+	// [1,3] and [2, 4-5]; the "(1)" in the text is left out: where there are citations in brackets, a number in parentheses is an equation or a list
 	CHECK(vancouver.citations.size() == 5u);
+	// a document that cites in parentheses only (Science): (1), (2, 3), (4-6)
+	auto science = paperboy::ParseReferences(Pages("Turing tested machines (1). Others agree (2, 3), and (4\xE2\x80\x93" "6) too. Year (1950) and (p. 3) are no citations.\n\fReferences\n1. A. M. Turing, Computing machinery. Mind 59, 433 (1950).\n2. B. J. Copeland, The Turing test. Minds 10, 519 (2000).\n3. G. Oppy, D. Dowe, The test. Enc. (2021).\n4. C. Jones, B. Bergen, Large models. PNAS 123, e1 (2026).\n5. S. Temtsin, D. Proudfoot, A rigorous test. arXiv:2501.17629 (2026).\n6. A. Rahimov, O. Zamler, More relevant. arXiv:2505.02558 (2025)\n"));
+	CHECK(science.numbered && science.entries.size() == 6 && science.citations.size() == 6u);
+	CHECK(!science.citations.empty() && science.citations[0].marker == "(1)");
 	CHECK(!CitationsOf(vancouver, 0).empty() && !CitationsOf(vancouver, 2).empty() && !CitationsOf(vancouver, 4).empty());
 }
 
@@ -1020,6 +1025,94 @@ TestReferencesAuthorYear()
 }
 
 
+static void
+TestCitedWorks()
+{
+	using namespace paperboy;
+	CHECK_EQ(WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. doi:10.1000/ABC")), "doi:10.1000/abc");
+	CHECK_EQ(WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. arXiv:1706.03762v2")), "arxiv:1706.03762");
+	const std::string hashed = WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. Journal 1, 2-3."));
+	CHECK(hashed.rfind("ref:", 0) == 0 && hashed.size() == 4 + 16);
+	// the same entry written a little differently (case, accents, spaces) is the same work
+	CHECK_EQ(WorkKey(ParseReferenceEntry("DOE, J.  (2019).  A  Title. Journal 1, 2-3.")), hashed);
+	CHECK(WorkKey(ParseReferenceEntry("Doe, J. (2020). A title. Journal 1, 2-3.")) != hashed);
+	CHECK_EQ(WorkLabel(ParseReferenceEntry("Doe, J. (2019). A title. Journal 1, 2-3.")), "A title (Doe 2019)");
+
+	auto ieee = ParseReferences(Pages(ReadFixture("refs-ieee.txt")));
+	auto works = CitedWorks(ieee);
+	CHECK(works.size() == 6);
+	if (works.size() == 6) {
+		CHECK_EQ(works[0].key, "doi:10.48550/arxiv.1706.03762");
+		CHECK(works[0].places.size() == 2 && works[0].places[0].marker == "[1]" && works[0].places[1].pinpoint.pageStart == 46);
+		CHECK(works[0].places[0].page == 1);
+		CHECK(works[5].places.size() == 1 && works[5].places[0].marker == "[6]");
+	}
+	// an entry that the text does not name has one place, with the number of the list
+	auto vancouver = ParseReferences(Pages(ReadFixture("refs-vancouver.txt")));
+	auto vworks = CitedWorks(vancouver);
+	CHECK(vworks.size() == 5);
+	// the cap
+	CHECK(CitedWorks(ieee, 2).size() == 2);
+	// a work that the list has twice is one work
+	auto twice = ParseReferences(Pages("Text [1].\n\fReferences\n[1] Doe, J. (2019). Same. doi:10.1/x\n[2] Doe, J. (2019). Same. doi:10.1/x\n[3] Roe, K. (2018). Other. doi:10.1/y\n"));
+	auto tworks = CitedWorks(twice);
+	CHECK(twice.entries.size() == 3 && tworks.size() == 2);
+}
+
+
+/** what real PDFs gave (MuPDF's text of the lists of several papers): the cases that the fixtures of the styles did not have */
+static void
+TestReferencesAsPdfsGiveThem()
+{
+	// a marker of its own line, zero width spaces after the numbers, a DOI broken inside a word, the back reference of LaTeX, a title with a year in it, an access date
+	const std::string text =
+		"References\n"
+		"1.\xE2\x80\x8B A. M. Turing, Computing machinery and intelligence. Mind 59, 433\xE2\x80\x93" "460 (1950).\n"
+		"2.\xE2\x80\x8B" "B. J. Copeland, The Turing test. Minds Mach. 10, 519\xE2\x80\x93" "539 (2000).\n"
+		"[3]\n"
+		"J. Evans, B. Bratton, and B. Ag\xC3\xBC" "era y Arcas, \xE2\x80\x9C" "Agentic AI and the next intelligence explosion,\xE2\x80\x9D Science, vol. 391, no. 6791, Mar. 2026. DOI: 10.1126/scienc\n"
+		"e.aeg1895 (cit. on p. 2).\n"
+		"[4]\n"
+		"D. Kokotajlo, S. Alexander, and R. Dean, AI 2027, Apr. 2025 (cit. on p. 14).\n"
+		"[5]\n"
+		"G. Oppy, D. Dowe, The Turing test, in Stanford Encyclopedia of Philosophy. https://plato.stanford.edu/entries/turing-test/. Accessed 10 September 2026.\n";
+	bool numbered = false;
+	// (the first two are "1." lists, the others "[n]": the longer sequence wins, and the list is numbered either way)
+	auto first = paperboy::ParseReferenceList("1.\xE2\x80\x8B A. M. Turing, Computing machinery and intelligence. Mind 59, 433\xE2\x80\x93" "460 (1950).\n2.\xE2\x80\x8B" "B. J. Copeland, The Turing test. Minds Mach. 10, 519\xE2\x80\x93" "539 (2000).\n", &numbered);
+	CHECK(numbered && first.size() == 2);
+	if (first.size() == 2) {
+		CHECK(first[0].authors.size() == 1 && first[0].authors[0] == "Turing" && first[0].year == 1950 && first[0].title == "Computing machinery and intelligence");
+		CHECK(first[1].authors[0] == "Copeland" && first[1].year == 2000);
+	}
+
+	std::string bracketed = text.substr(text.find("[3]"));
+	for (const char* marker : {"[3]", "[4]", "[5]"}) {
+		size_t at = bracketed.find(marker);
+		bracketed.replace(at, 3, std::string("[") + (char) ('0' + (marker[1] - '3' + 1)) + "]");
+	}
+	auto entries = paperboy::ParseReferenceList(bracketed, &numbered);
+	CHECK(entries.size() == 3 && entries[0].number == 1);
+	if (entries.size() == 3) {
+		CHECK(entries[0].authors.size() == 3 && entries[0].authors[0] == "Evans" && entries[0].authors[1] == "Bratton");
+		CHECK_EQ(entries[0].title, "Agentic AI and the next intelligence explosion");
+		CHECK_EQ(entries[0].doi, "10.1126/science.aeg1895");
+		CHECK(entries[0].raw.find("cit.") == std::string::npos);
+		CHECK(entries[1].year == 2025 && entries[1].title == "AI 2027");			// (the year at the end, the number in the title is no year)
+		CHECK(entries[2].year == 0 && entries[2].authors.size() == 2);			// (10 September 2026 is the day it was read)
+	}
+
+	// "Jeff Z. HaoChen, Colin Wei, and Tengyu Ma. Title." has names with an initial that is no Vancouver block
+	auto jeff = paperboy::ParseReferenceEntry("Jeff Z. HaoChen, Colin Wei, Adrien Gaidon, and Tengyu Ma. Provable guarantees for self-supervised deep learning with spectral contrastive loss. In NeurIPS, 2021.");
+	CHECK(jeff.authors.size() == 4 && jeff.authors[0] == "HaoChen" && jeff.year == 2021 && jeff.title.rfind("Provable guarantees", 0) == 0);
+
+	// "Horace B. Barlow. Title." is a name, not Vancouver initials; "Wang L. Short report." is
+	auto names = paperboy::ParseReferenceEntry("Horace B. Barlow. Possible principles underlying the transformation of sensory messages. In Sensory Communication, pages 217-234. MIT Press, 1961.");
+	CHECK(names.authors.size() == 1 && names.authors[0] == "Barlow" && names.year == 1961 && names.title == "Possible principles underlying the transformation of sensory messages");
+	auto wang = paperboy::ParseReferenceEntry("Wang L. Short report. BMJ. 2016;352:i1.");
+	CHECK(wang.authors.size() == 1 && wang.authors[0] == "Wang" && wang.title == "Short report");
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -1044,6 +1137,8 @@ main(int argc, char** argv)
 	TestReferenceEntries();
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
+	TestCitedWorks();
+	TestReferencesAsPdfsGiveThem();
 
 	std::printf("%d checks, %d failed\n", sChecks, sFailures);
 	return sFailures == 0 ? 0 : 1;
