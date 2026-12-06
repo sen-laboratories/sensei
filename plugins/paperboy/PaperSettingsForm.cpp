@@ -52,6 +52,9 @@ const Field kFields[] = {
 	{"rename_underscores", kBool, "Underscores instead of blanks in the new name", ""},
 	{"authors", kText, "Authors become people", "The authors of an enriched paper are made files next to it, with the Authorship relation."},
 	{"affiliations", kBool, "Institutions of the authors", "The institutions that the paper and ORCID name for an author become institution files, and the person is affiliated with them (only those with a ROR id)."},
+	{"reference", kBool, "Make the Reference of a paper", "The work that the file is a publication of (an entity in the Library); the institutions of the paper are related to it."},
+	{"intents", kBool, "Why a paper cites a work (Semantic Scholar)", "The citations get the intents (background, method, result) and whether Semantic Scholar counts them as influential."},
+	{"thumbnail", kBool, "The title page as the thumbnail", "Shown in the icon views of the file manager; a thumbnail that the file has stays."},
 	{"max_pages", kNumber, "Pages to search for a DOI", "Of the beginning of the document."},
 	{"local_only", kBool, "Extraction: only cited papers that are on this computer", ""},
 };
@@ -108,6 +111,9 @@ ToMessage(const Settings& s, BMessage* message)
 	message->AddBool("rename_underscores", s.renameUnderscores);
 	message->AddString("authors", s.authors.c_str());
 	message->AddBool("affiliations", s.affiliations);
+	message->AddBool("reference", s.reference);
+	message->AddBool("intents", s.intents);
+	message->AddBool("thumbnail", s.thumbnail);
 	message->AddInt32("max_pages", s.maxPages);
 	message->AddBool("local_only", s.localOnly);
 }

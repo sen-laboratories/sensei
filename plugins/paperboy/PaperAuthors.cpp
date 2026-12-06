@@ -81,7 +81,7 @@ AuthorMaker::AuthorMaker(HttpClient* http, const Settings& settings, bool overwr
 
 
 int32
-AuthorMaker::MakeAuthors(const entry_ref& file, const Paper& paper)
+AuthorMaker::MakeAuthors(const entry_ref& file, const Paper& paper, const entry_ref* work)
 {
 	int32 made = 0;
 	int32 looked = 0;
@@ -122,7 +122,14 @@ AuthorMaker::MakeAuthors(const entry_ref& file, const Paper& paper)
 			}
 		}
 
-		result = _Relate(ref, file, AuthorshipConfidence(match));
+		// (the author is first the author of the work, and of the file too, which is one of its publications: the way from the PDF to the people stays one step)
+		const double confidence = AuthorshipConfidence(match);
+		if (work != NULL) {
+			result = _Relate(ref, *work, confidence);
+			if (result != B_OK)
+				spdlog::warn("could not relate {} to the work: {}", person.name, strerror(result));
+		}
+		result = _Relate(ref, file, confidence);
 		if (result != B_OK) {
 			spdlog::warn("could not relate {} to the paper: {}", person.name, strerror(result));
 			continue;
@@ -135,7 +142,7 @@ AuthorMaker::MakeAuthors(const entry_ref& file, const Paper& paper)
 	}
 	// (the paper comes from the institutions that its authors were at: related once each, with what all of them say)
 	if (fSettings.affiliations)
-		fInstitutions.RelatePaper(file);
+		fInstitutions.RelatePaper(work != NULL ? *work : file, work != NULL ? &file : NULL);
 	return made;
 }
 

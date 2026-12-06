@@ -36,6 +36,7 @@ inline constexpr char kContentUrl[]    = "schema:contentUrl";	///< the direct li
 inline constexpr char kOaStatus[]      = "SEN:oaStatus";		///< gold, green, hybrid, bronze, diamond or closed
 inline constexpr char kCitationCount[] = "SEN:citationCount";	///< B_INT32_TYPE, how often others cite the paper
 inline constexpr char kArxivId[]       = "SEN:arxivId";			///< the arXiv id without the version
+inline constexpr char kOpenAlexWork[]  = "SEN:openAlexId";		///< the id of the work at OpenAlex (W2741809807)
 inline constexpr char kBibliographicCitation[] = "dcterms:bibliographicCitation";	///< the work as the reference list of a paper cites it
 inline constexpr char kState[]         = "paperboy:state";		///< message: what the plugin found out (see the key namespace)
 }
@@ -86,6 +87,8 @@ inline constexpr char kYear[]          = "SEN:REL:year";		///< B_INT32_TYPE
 inline constexpr char kPageStart[]     = "schema:pageStart";	///< B_INT32_TYPE, a page of the cited work (its own numbering)
 inline constexpr char kPageEnd[]       = "schema:pageEnd";		///< B_INT32_TYPE, none for `p. 46ff`
 inline constexpr char kSection[]       = "SEN:REL:section";		///< "Section 3.2", "Chapter 2"
+inline constexpr char kIntent[]        = "SEN:REL:Intent";		///< a list: CiTO terms (cito:usesMethodIn)
+inline constexpr char kInfluential[]   = "SEN:REL:influential";	///< bool, Semantic Scholar
 }
 
 /** The type of the entity that a cited work becomes. */

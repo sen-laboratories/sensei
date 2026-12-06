@@ -28,3 +28,9 @@ struct DocumentFacts {
  * @return B_OK, B_NOT_ALLOWED for a document that needs a password, B_BAD_DATA for a document that cannot be read
  */
 status_t ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts);
+
+/**
+ * @brief The first page of a document as a PNG (white background), scaled so that its longer side is @p maxSide pixels: the thumbnail of a paper.
+ * @return B_OK, B_NOT_ALLOWED for a document that needs a password, B_BAD_DATA for one that cannot be read or has no page
+ */
+status_t RenderTitlePage(const std::string& path, int maxSide, std::string* png);

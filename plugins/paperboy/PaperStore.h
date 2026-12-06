@@ -61,6 +61,26 @@ bool FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* fou
  */
 bool FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_ref& near, entry_ref* found);
 
+/**
+ * @brief The Reference (the entity of the work) that has the DOI, the arXiv id or the OpenAlex id, searched in this order, on the volume of @p near first, then on all. Not what is in the Trash.
+ */
+bool FindReference(const std::string& doi, const std::string& arxivId, const std::string& openAlexId, const entry_ref& near, entry_ref* found);
+
+/**
+ * @brief The files that publish a work: the files (a PDF, an EPUB) that have the DOI or the arXiv id as their identifier and are no Reference. The first is the one that was enriched with
+ * the most trusted id (the DOI before the arXiv id).
+ */
+std::vector<entry_ref> FindPublications(const std::string& doi, const std::string& arxivId, const entry_ref& reference);
+
+/** @brief Whether the file is a Reference (an entity of the work). */
+bool IsReference(const entry_ref& file);
+
+/**
+ * @brief Writes what is known about the work into a Reference: the bibliographic data (as WritePaper(): what is there stays unless @p overwrite), the ids (DOI, arXiv id, OpenAlex id), the
+ * access data and the number of citations. No state: the Reference is not enriched, it is the result.
+ */
+status_t WriteReference(BNode& node, const Paper& paper, bool overwrite);
+
 /** @brief The fields that a cited work gets as an entity of the type Reference (what the reference list of the citing paper says of it). */
 struct WorkFields {
 	std::string title;

@@ -236,9 +236,11 @@ SetSemanticType(const entry_ref& file)
 }
 
 
+namespace {
+
+/** the bibliographic data and the access data: what a paper and its work have in common */
 status_t
-WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywall, bool overwrite,
-	const std::vector<Reference>& references)
+WriteFields(BNode& node, const Paper& paper, bool overwrite)
 {
 	status_t result = node.InitCheck();
 	if (result != B_OK)
@@ -252,6 +254,9 @@ WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywal
 		spdlog::warn("{} holds '{}', not a DOI: keeping it", attr::kIdentifier, existing.String());
 	else
 		PutString(node, attr::kIdentifier, paper.doi, true);
+	// (the other ids are for finding the work: queries for a cited paper by its arXiv id, a Reference by its OpenAlex id)
+	PutString(node, attr::kArxivId, paper.arxivId, false);
+	PutString(node, attr::kOpenAlexWork, paper.openAlexId, false);
 
 	// bibliographic data: fills what is missing
 	PutString(node, attr::kTitle, paper.title, overwrite);
@@ -293,9 +298,30 @@ WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywal
 		int32 count = paper.citedByCount;
 		node.WriteAttr(attr::kCitationCount, B_INT32_TYPE, 0, &count, sizeof(count));
 	}
+	return B_OK;
+}
 
+}	// namespace
+
+
+status_t
+WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywall, bool overwrite,
+	const std::vector<Reference>& references)
+{
+	status_t result = WriteFields(node, paper, overwrite);
+	if (result != B_OK)
+		return result;
 	result = PutMessage(node, attr::kState,
 		StateMessage(outcome::kOk, doiSource, paper.openAlexId, unpaywall, references, paper.service));
+	node.Sync();
+	return result;
+}
+
+
+status_t
+WriteReference(BNode& node, const Paper& paper, bool overwrite)
+{
+	const status_t result = WriteFields(node, paper, overwrite);
 	node.Sync();
 	return result;
 }
@@ -325,7 +351,7 @@ EnsureIndex(const entry_ref& file)
 {
 	dev_t device = file.device;
 	// (the queries for a work that is on this computer: a query needs the index of its first attribute)
-	for (const char* name : {attr::kIdentifier, attr::kArxivId}) {
+	for (const char* name : {attr::kIdentifier, attr::kArxivId, attr::kOpenAlexWork}) {
 		index_info info;
 		if (fs_stat_index(device, name, &info) == 0)
 			continue;
@@ -360,15 +386,6 @@ FilesWith(const BVolume& volume, const char* attribute, const std::string& value
 	}
 }
 
-bool
-IsReference(const entry_ref& file)
-{
-	BNode node(&file);
-	char type[B_MIME_TYPE_LENGTH];
-	type[0] = '\0';
-	BNodeInfo(&node).GetType(type);
-	return strcmp(type, kReferenceType) == 0;
-}
 
 }	// namespace
 
@@ -436,6 +453,83 @@ WriteWork(BNode& node, const WorkFields& fields)
 	}
 	node.Sync();
 	return B_OK;
+}
+
+
+bool
+IsReference(const entry_ref& file)
+{
+	BNode node(&file);
+	char type[B_MIME_TYPE_LENGTH];
+	type[0] = '\0';
+	BNodeInfo(&node).GetType(type);
+	return strcmp(type, kReferenceType) == 0;
+}
+
+
+bool
+FindReference(const std::string& doi, const std::string& arxivId, const std::string& openAlexId, const entry_ref& near, entry_ref* found)
+{
+	std::vector<BVolume> volumes;
+	BVolume own(near.device);
+	if (own.InitCheck() == B_OK)
+		volumes.push_back(own);
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.Device() != near.device)
+			volumes.push_back(volume);
+	}
+
+	const std::pair<const char*, const std::string*> keys[] = {{attr::kIdentifier, &doi}, {attr::kArxivId, &arxivId}, {attr::kOpenAlexWork, &openAlexId}};
+	for (const auto& key : keys) {
+		for (const BVolume& each : volumes) {
+			std::vector<entry_ref> hits;
+			FilesWith(each, key.first, *key.second, near, &hits);
+			for (const entry_ref& hit : hits) {
+				if (IsReference(hit)) {
+					*found = hit;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+
+std::vector<entry_ref>
+FindPublications(const std::string& doi, const std::string& arxivId, const entry_ref& reference)
+{
+	std::vector<BVolume> volumes;
+	BVolume own(reference.device);
+	if (own.InitCheck() == B_OK)
+		volumes.push_back(own);
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.Device() != reference.device)
+			volumes.push_back(volume);
+	}
+
+	std::vector<entry_ref> publications;
+	const std::pair<const char*, const std::string*> keys[] = {{attr::kIdentifier, &doi}, {attr::kArxivId, &arxivId}};
+	for (const auto& key : keys) {
+		for (const BVolume& each : volumes) {
+			std::vector<entry_ref> hits;
+			FilesWith(each, key.first, *key.second, reference, &hits);
+			for (const entry_ref& hit : hits) {
+				if (IsReference(hit))
+					continue;
+				bool known = false;
+				for (const entry_ref& other : publications)
+					known = known || other == hit;
+				if (!known)
+					publications.push_back(hit);
+			}
+		}
+	}
+	return publications;
 }
 
 }	// namespace store

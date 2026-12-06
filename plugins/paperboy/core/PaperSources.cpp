@@ -12,7 +12,9 @@
 
 #include "PaperApi.h"
 #include "PaperDoi.h"
+#include "PaperReferences.h"
 #include "PaperString.h"
+#include "PaperTitle.h"
 
 namespace paperboy {
 
@@ -449,6 +451,89 @@ ParseDblpSearch(const std::string& body, std::vector<Paper>* papers)
 		papers->push_back(paper);
 	}
 	return true;
+}
+
+}	// namespace paperboy
+
+
+// ---- Crossref
+
+namespace paperboy {
+
+std::string
+CrossrefBibliographicUrl(const std::string& citation)
+{
+	return "https://api.crossref.org/works?query.bibliographic=" + UrlEncode(citation) + "&rows=5&select=" + UrlEncode("DOI,title,issued,author", ",");
+}
+
+
+bool
+ParseCrossrefWorks(const std::string& body, std::vector<CrossrefWork>* works)
+{
+	using nlohmann::json;
+	json answer = json::parse(body, nullptr, false);
+	if (!answer.is_object() || !answer.contains("message") || !answer["message"].is_object())
+		return false;
+	const json& items = answer["message"]["items"];
+	if (!items.is_array())
+		return false;
+	for (const json& item : items) {
+		if (!item.is_object() || !item.contains("DOI") || !item["DOI"].is_string())
+			continue;
+		CrossrefWork work;
+		work.doi = NormalizeDoi(item["DOI"].get<std::string>());
+		if (item.contains("title") && item["title"].is_array() && !item["title"].empty() && item["title"][0].is_string())
+			work.title = SqueezeBlanks(item["title"][0].get<std::string>());
+		if (item.contains("issued") && item["issued"].is_object() && item["issued"].contains("date-parts")) {
+			const json& parts = item["issued"]["date-parts"];
+			if (parts.is_array() && !parts.empty() && parts[0].is_array() && !parts[0].empty() && parts[0][0].is_number())
+				work.year = (int) parts[0][0].get<double>();
+		}
+		if (item.contains("author") && item["author"].is_array()) {
+			for (const json& author : item["author"]) {
+				if (author.is_object() && author.contains("family") && author["family"].is_string())
+					work.families.push_back(author["family"].get<std::string>());
+			}
+		}
+		if (!work.doi.empty() && !work.title.empty())
+			works->push_back(work);
+	}
+	return true;
+}
+
+
+int
+BestCrossrefMatch(const std::vector<CrossrefWork>& works, const std::string& title, const std::vector<std::string>& families, int year, double minTitleSimilarity)
+{
+	if (NormalizeTitle(title).empty())
+		return -1;
+	int best = -1;
+	double bestScore = 0;
+	bool tie = false;
+	for (size_t i = 0; i < works.size(); i++) {
+		const CrossrefWork& work = works[i];
+		const double similarity = TitleSimilarity(title, work.title);
+		if (similarity < minTitleSimilarity)
+			continue;
+		if (year > 0 && work.year > 0 && (work.year < year - 1 || work.year > year + 1))
+			continue;
+		if (!families.empty() && !work.families.empty()) {
+			const std::string wanted = FoldName(families.front());
+			bool found = false;
+			for (const std::string& family : work.families)
+				found = found || FoldName(family) == wanted;
+			if (!found)
+				continue;
+		}
+		if (best >= 0 && similarity == bestScore) {
+			tie = tie || works[best].doi != work.doi;
+		} else if (similarity > bestScore) {
+			best = (int) i;
+			bestScore = similarity;
+			tie = false;
+		}
+	}
+	return tie ? -1 : best;
 }
 
 }	// namespace paperboy

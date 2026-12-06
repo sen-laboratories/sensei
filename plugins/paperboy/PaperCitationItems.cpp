@@ -19,6 +19,7 @@
 #include "../../common/EntityFile.h"
 #include "PaperKeys.h"
 #include "PaperStore.h"
+#include "PaperString.h"
 
 namespace paperboy {
 namespace citation {
@@ -41,6 +42,16 @@ AddPlace(BMessage* item, const CitationPlace& place, int year)
 		item->AddString(relation::kSection, place.pinpoint.section.c_str());
 }
 
+/** what Semantic Scholar says of the citation: the same for every place of the work */
+void
+AddFacts(BMessage* item, const CitedWork& work)
+{
+	for (const std::string& intent : work.intents)
+		item->AddString(relation::kIntent, intent.c_str());
+	if (work.influential >= 0)
+		item->AddBool(relation::kInfluential, work.influential == 1);
+}
+
 /** what the list says of the work: the fields that a Reference is made from */
 void
 AddWork(BMessage* item, const ReferenceEntry& entry)
@@ -57,23 +68,6 @@ AddWork(BMessage* item, const ReferenceEntry& entry)
 		item->AddString(attr::kArxivId, entry.arxivId.c_str());
 	if (!entry.raw.empty())
 		item->AddString(attr::kBibliographicCitation, entry.raw.c_str());
-}
-
-/** a name for a file: no more than @p limit bytes, cut at the end of a character */
-std::string
-FileName(const std::string& text, size_t limit)
-{
-	std::string name = text;
-	if (name.size() > limit) {
-		name.resize(limit);
-		while (!name.empty() && ((unsigned char) name.back() & 0xC0) == 0x80)
-			name.pop_back();
-		if (!name.empty() && (unsigned char) name.back() >= 0xC0)
-			name.pop_back();
-	}
-	while (!name.empty() && (name.back() == ' ' || name.back() == '.'))
-		name.pop_back();
-	return name;
 }
 
 }	// namespace
@@ -99,6 +93,7 @@ AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* r
 			else if (first)
 				AddWork(&item, work.entry);
 			AddPlace(&item, place, work.entry.year);
+			AddFacts(&item, work);
 			reply->AddMessage(sensei::key::kTargets, &item);
 			first = false;
 		}
@@ -142,7 +137,7 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
 			found++;
 		} else {
 			const std::string label = item.GetString(sensei::key::kName, "");
-			std::string name = FileName(!fields.title.empty() ? fields.title : (!label.empty() ? label : fields.citation), 120);
+			std::string name = TruncateUtf8(!fields.title.empty() ? fields.title : (!label.empty() ? label : fields.citation), 120);
 			if (name.empty())
 				continue;
 			const std::string disambiguator = fields.year > 0 ? std::to_string(fields.year) : key.substr(0, 12);

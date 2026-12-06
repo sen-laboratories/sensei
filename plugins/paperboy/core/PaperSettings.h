@@ -54,6 +54,12 @@ struct Settings {
 	bool affiliations = true;
 	/** the most authors that are made; as `choose`, from the settings that all plugins share (Max. number of entities to extract) */
 	int maxAuthors = 10;
+	/** an enriched paper gets its work: the Reference that the file is a publication of (found by DOI, arXiv id or OpenAlex id, else made in the Library); the institutions that the paper comes from are then related to the Reference */
+	bool reference = true;
+	/** the citations of a paper get the intents and the influence that Semantic Scholar says of them (one request when the citations are worked out; no key needed) */
+	bool intents = true;
+	/** the title page of the document becomes its thumbnail (`Media:Thumbnail`), which the file manager shows in its icon views; a thumbnail that is already there stays */
+	bool thumbnail = true;
 	/** the pages (of the beginning) that are searched for a DOI */
 	int maxPages = 3;
 	/** extraction: report only the citations whose paper is on this computer */

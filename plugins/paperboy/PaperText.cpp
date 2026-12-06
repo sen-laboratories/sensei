@@ -210,3 +210,64 @@ ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts)
 	fz_drop_context(ctx);
 	return B_OK;
 }
+
+
+status_t
+RenderTitlePage(const std::string& path, int maxSide, std::string* png)
+{
+	fz_context* ctx = fz_new_context(NULL, NULL, 128 * 1024 * 1024);
+	if (ctx == NULL)
+		return B_NO_MEMORY;
+
+	fz_document* doc = NULL;
+	fz_page* page = NULL;
+	fz_buffer* buffer = NULL;
+	int state = 0;		// 1 opened, 2 needs a password, 3 rendered
+	fz_var(doc);
+	fz_var(page);
+	fz_var(buffer);
+	fz_var(state);
+
+	fz_try(ctx) {
+		fz_register_document_handlers(ctx);
+		doc = fz_open_document(ctx, path.c_str());
+		state = 1;
+		if (fz_needs_password(ctx, doc)) {
+			state = 2;
+		} else {
+			if (fz_is_document_reflowable(ctx, doc))
+				fz_layout_document(ctx, doc, 480, 720, 11);
+			if (fz_count_pages(ctx, doc) > 0) {
+				page = fz_load_page(ctx, doc, 0);
+				const fz_rect bounds = fz_bound_page(ctx, page);
+				const float longer = fz_max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
+				if (longer > 0) {
+					const float scale = maxSide / longer;
+					fz_pixmap* pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
+					fz_try(ctx)
+						buffer = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
+					fz_always(ctx)
+						fz_drop_pixmap(ctx, pixmap);
+					fz_catch(ctx)
+						fz_rethrow(ctx);
+					state = 3;
+				}
+			}
+		}
+	}
+	fz_catch(ctx) {
+		spdlog::warn("could not draw the first page of {}: {}", path, fz_caught_message(ctx));
+		state = state == 2 ? 2 : 0;
+	}
+
+	if (state == 3) {
+		unsigned char* data = NULL;
+		const size_t size = fz_buffer_storage(ctx, buffer, &data);
+		png->assign(reinterpret_cast<const char*>(data), size);
+	}
+	fz_drop_buffer(ctx, buffer);
+	fz_drop_page(ctx, page);
+	fz_drop_document(ctx, doc);
+	fz_drop_context(ctx);
+	return state == 3 ? B_OK : (state == 2 ? B_NOT_ALLOWED : B_BAD_DATA);
+}

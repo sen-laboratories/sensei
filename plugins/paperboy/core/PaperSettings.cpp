@@ -92,7 +92,7 @@ ValidateSetting(const std::string& key, const std::string& value, std::string* r
 	if (key == "max_pages")
 		return number(1, 20) ? true : fail("a number from 1 to 20");
 	if (key == "unpaywall" || key == "rename" || key == "rename_underscores" || key == "overwrite" || key == "title_search"
-			|| key == "semantic_scholar" || key == "dblp" || key == "arxiv" || key == "local_only" || key == "affiliations")
+			|| key == "semantic_scholar" || key == "dblp" || key == "arxiv" || key == "local_only" || key == "affiliations" || key == "thumbnail" || key == "intents" || key == "reference")
 		return isBool() ? true : fail("yes or no");
 	return fail("no such setting");
 }
@@ -125,6 +125,12 @@ ParseSettings(const std::string& text, Settings* settings)
 				settings->email = value;
 		} else if (key == "unpaywall") {
 			settings->unpaywall = ParseBool(value, settings->unpaywall);
+		} else if (key == "reference") {
+			settings->reference = ParseBool(value, settings->reference);
+		} else if (key == "intents") {
+			settings->intents = ParseBool(value, settings->intents);
+		} else if (key == "thumbnail") {
+			settings->thumbnail = ParseBool(value, settings->thumbnail);
 		} else if (key == "rename") {
 			settings->rename = ParseBool(value, settings->rename);
 		} else if (key == "api_key") {

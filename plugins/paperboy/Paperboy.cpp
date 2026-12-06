@@ -14,6 +14,7 @@
 #include <Directory.h>
 #include <Entry.h>
 #include <Node.h>
+#include <fs_attr.h>
 #include <Path.h>
 #include <String.h>
 
@@ -23,6 +24,7 @@
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
 #include <sen/SenChoice.h>
+#include <sen/SenList.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
@@ -32,12 +34,16 @@
 #include "PaperChoice.h"
 #include "PaperCitationItems.h"
 #include "PaperDoi.h"
+#include "PaperIntents.h"
 #include "PaperJson.h"
 #include "PaperKeys.h"
 #include "PaperName.h"
 #include "PaperSources.h"
 #include "PaperStore.h"
+#include "PaperText.h"
 #include "PaperTitle.h"
+#include "PaperWork.h"
+#include "../../common/ThumbnailUtil.h"
 
 using namespace paperboy;
 
@@ -458,6 +464,54 @@ Paperboy::_FetchReferences(const Paper& paper, std::vector<Reference>* reference
 }
 
 
+status_t
+Paperboy::MakeThumbnail(const entry_ref& file)
+{
+	const bool wanted = fSettings.thumbnail;
+	fSettings.thumbnail = true;
+	const bool written = _WriteThumbnail(file, true);
+	fSettings.thumbnail = wanted;
+	return written ? B_OK : B_ERROR;
+}
+
+
+bool
+Paperboy::_WriteThumbnail(const entry_ref& file, bool replace)
+{
+	if (!fSettings.thumbnail)
+		return false;
+	BNode node(&file);
+	attr_info info;
+	if (node.InitCheck() != B_OK || (!replace && node.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) == B_OK && info.size > 0))
+		return false;
+	// 320 pixels on the longer side: enough for the big icon sizes of the file manager
+	BPath path(&file);
+	std::string png;
+	if (RenderTitlePage(path.Path(), 320, &png) != B_OK || png.empty())
+		return false;
+	const status_t status = WriteThumbnail(&file, png);
+	if (status != B_OK)
+		spdlog::warn("could not write the thumbnail of {}: {}", file.name, strerror(status));
+	return status == B_OK;
+}
+
+
+void
+Paperboy::_ShareThumbnail(const entry_ref& from, const entry_ref& to)
+{
+	BNode source(&from), target(&to);
+	attr_info info;
+	if (!fSettings.thumbnail || source.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) != B_OK || info.size <= 0 || info.size > 4 * 1024 * 1024)
+		return;
+	attr_info has;
+	if (target.GetAttrInfo(THUMBNAIL_ATTR_NAME, &has) == B_OK && has.size > 0)
+		return;
+	std::string image(info.size, '\0');
+	if (source.ReadAttr(THUMBNAIL_ATTR_NAME, info.type, 0, &image[0], info.size) == info.size)
+		WriteThumbnail(&to, image);
+}
+
+
 bool
 Paperboy::_Rename(entry_ref* file, const Paper& paper)
 {
@@ -541,6 +595,9 @@ Paperboy::PrintFacts(const entry_ref& file)
 status_t
 Paperboy::Identify(const entry_ref& file, BMessage* reply)
 {
+	// (a Reference is the work already, its type is not the one of a file of a paper)
+	if (store::IsReference(file))
+		return B_ENTRY_NOT_FOUND;
 	DocumentFacts facts;
 	bool factsRead;
 	std::vector<Candidate> candidates = _Candidates(file, &facts, &factsRead);
@@ -568,6 +625,8 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	fSummary.clear();
 	fSummaryTitle = "Paper not enriched";
 	const bool overwrite = wipe || fSettings.overwrite;
+	if (store::IsReference(*file))
+		return EnrichReference(*file, reply, overwrite);
 
 	DocumentFacts facts;
 	bool factsRead;
@@ -665,6 +724,7 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		bool renamed = fSettings.rename && _Rename(file, named);
 		if (renamed)
 			reply->AddRef("refs", file);
+		_WriteThumbnail(*file, overwrite);
 		reply->AddString(attr::kTitle, title.c_str());
 		fSummaryTitle = "Title from the document";
 		fSummary = "'" + title + "' is not in the sources (OpenAlex and the others): the title is the one of the document" + (renamed ? ", the file is named after it." : ".");
@@ -687,12 +747,27 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	bool renamed = fSettings.rename && _Rename(file, paper);
 	if (renamed)
 		reply->AddRef("refs", file);
+	_WriteThumbnail(*file, overwrite);
 
 	// the authors are people next to the paper (after the rename: their relation is to the file as it is called now)
+	// the work of the paper: the Reference that the file is a publication of
+	entry_ref reference;
+	bool hasReference = false, madeReference = false;
+	if (fSettings.reference && sen::plugins::ExtractEntitiesIntoFiles()) {
+		const status_t made = work::MakeWork(*file, paper, overwrite, &reference, &madeReference);
+		hasReference = made == B_OK;
+		if (hasReference) {
+			_ShareThumbnail(*file, reference);
+			const status_t related = work::RelatePublication(*file, reference, work::VersionStageOf(paper));
+			if (related != B_OK && related != B_NOT_INITIALIZED)
+				spdlog::warn("could not relate {} to its Reference: {}", file->name, strerror(related));
+		}
+	}
+
 	int32 authors = 0, institutions = 0;
 	if (fSettings.authors != "no" && !paper.authors.empty() && sen::plugins::ExtractEntitiesIntoFiles()) {
 		AuthorMaker maker(&fHttp, fSettings, overwrite);
-		authors = maker.MakeAuthors(*file, paper);
+		authors = maker.MakeAuthors(*file, paper, hasReference ? &reference : NULL);
 		institutions = maker.InstitutionsMade();
 	}
 
@@ -709,11 +784,167 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	}
 	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
 		+ (paper.fromOpenAlex ? ", " + std::to_string(references.size()) + " cited works" : found_at)
+		+ (hasReference ? std::string(madeReference ? ", Reference made" : ", Reference found") : std::string())
 		+ (authors > 0 ? ", " + std::to_string(authors) + (authors == 1 ? " author" : " authors") : "")
 		+ (institutions > 0 ? " and " + std::to_string(institutions) + (institutions == 1 ? " new institution" : " new institutions") : "")
 		+ (renamed ? "; the file is named after the title." : ".");
 	spdlog::info("{}: {} ({})", file->name, fSummary, doiSource);
 	return B_OK;
+}
+
+
+status_t
+Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite)
+{
+	fSummary.clear();
+	fSummaryTitle = "Reference not enriched";
+	BNode node(&file);
+	if (node.InitCheck() != B_OK)
+		return node.InitCheck();
+
+	// what the Reference says of the work (from the reference list that it was made from, or by hand)
+	std::string doi = store::StoredDoi(node);
+	BString text;
+	std::string arxivId, title, citation;
+	std::vector<std::string> families;
+	int year = 0;
+	if (node.ReadAttrString(attr::kArxivId, &text) == B_OK)
+		arxivId = text.String();
+	if (node.ReadAttrString(attr::kTitle, &text) == B_OK)
+		title = text.String();
+	if (node.ReadAttrString(attr::kBibliographicCitation, &text) == B_OK)
+		citation = text.String();
+	if (node.ReadAttrString(attr::kCreator, &text) == B_OK)
+		families = sen::list::Split(text.String(), attr::kListSeparator);
+	time_t date = 0;
+	if (node.ReadAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) == (ssize_t) sizeof(date)) {
+		struct tm parts;
+		if (gmtime_r(&date, &parts) != NULL)
+			year = parts.tm_year + 1900;
+	}
+
+	Paper paper;
+	bool found = false;
+	auto lookUp = [&](const std::string& id) -> status_t {
+		Paper attempt;
+		const status_t status = _LookUp(id, &attempt, true);
+		if (status == B_OK) {
+			paper = attempt;
+			found = true;
+		}
+		return status;
+	};
+
+	status_t status = B_ENTRY_NOT_FOUND;
+	if (!doi.empty())
+		status = lookUp(doi);
+	if (!found && status == B_ENTRY_NOT_FOUND && !arxivId.empty())
+		status = lookUp(ArxivDoi(arxivId));
+	if (!found && status == B_ENTRY_NOT_FOUND && doi.empty() && arxivId.empty() && fSettings.titleSearch && !title.empty()) {
+		// no id: the citation (else the title and the authors) goes to Crossref, which answers with works; only one that is the same work is taken
+		std::string query = citation;
+		if (query.empty()) {
+			query = title;
+			for (const std::string& family : families)
+				query += " " + family;
+		}
+		HttpOptions options;
+		options.minInterval = 1000000;
+		options.maxAttempts = 1;
+		std::string body;
+		std::vector<CrossrefWork> works;
+		status = fHttp.Get(CrossrefBibliographicUrl(query), &body, options);
+		if (status != B_OK)
+			spdlog::info("Crossref did not answer: {}", strerror(status));
+		if (status == B_OK && ParseCrossrefWorks(body, &works)) {
+			const int match = BestCrossrefMatch(works, title, families, year, kMinTitleSimilarity);
+			spdlog::debug("Crossref: {} works, the match is {} (title '{}', {}, year {})", works.size(), match, title, families.empty() ? std::string() : families.front(), year);
+			status = match >= 0 ? lookUp(works[match].doi) : B_ENTRY_NOT_FOUND;
+		} else if (status == B_OK) {
+			status = B_ENTRY_NOT_FOUND;
+		}
+	}
+	if (!found) {
+		if (status != B_ENTRY_NOT_FOUND && status != B_OK) {
+			fSummary = Unreachable(status);
+			return status;
+		}
+		fSummary = std::string("No source knows the work '") + (title.empty() ? file.name : title) + "' for sure: nothing was changed.";
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	store::EnsureIndex(file);
+	status = store::WriteReference(node, paper, overwrite);
+	if (status != B_OK) {
+		fSummary = std::string("Could not write the attributes of ") + file.name + ": " + strerror(status);
+		return status;
+	}
+	reply->AddString(attr::kTitle, paper.title.c_str());
+	if (!paper.doi.empty())
+		reply->AddString(attr::kIdentifier, paper.doi.c_str());
+	fSummaryTitle = "Reference enriched";
+	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus) + ".";
+	spdlog::info("{}: {}", file.name, fSummary);
+	return B_OK;
+}
+
+
+size_t
+Paperboy::_AddCitationFacts(const entry_ref& file, const DocumentFacts& facts, std::vector<CitedWork>* works)
+{
+	if (!fSettings.intents || fSettings.localOnly || works->empty())
+		return 0;
+
+	// the paper: its stored DOI, else the one that the document names itself (not one that a later page cites)
+	BNode node(&file);
+	std::string doi = store::StoredDoi(node);
+	std::string arxivId;
+	if (doi.empty()) {
+		if (!facts.pages.empty()) {
+			for (const std::string& id : FindArxivIds(facts.pages.front())) {
+				arxivId = id;
+				break;
+			}
+		}
+		for (const std::string& field : facts.metadata) {
+			for (const std::string& each : FindDois(field)) {
+				doi = each;
+				break;
+			}
+			if (!doi.empty())
+				break;
+		}
+		if (doi.empty() && !facts.pages.empty()) {
+			for (const std::string& each : FindDois(facts.pages.front())) {
+				doi = each;
+				break;
+			}
+		}
+	}
+	const std::string id = SemanticScholarPaperId(doi, arxivId);
+	if (id.empty())
+		return 0;
+
+	HttpOptions options;
+	options.minInterval = 1000000;
+	options.maxAttempts = 1;
+	std::vector<CitationFacts> found;
+	int offset = 0;
+	for (int page = 0; page < 3; page++) {
+		std::string body;
+		const status_t status = fHttp.Get(SemanticScholarReferencesUrl(id, offset), &body, options);
+		if (status != B_OK) {
+			spdlog::info("Semantic Scholar has no references for {}: {}", id, strerror(status));
+			break;
+		}
+		int next = -1;
+		if (!ParseSemanticScholarReferences(body, &found, &next))
+			break;
+		if (next <= offset)
+			break;
+		offset = next;
+	}
+	return ApplyCitationFacts(found, works);
 }
 
 
@@ -763,14 +994,33 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 	if (strcmp(relationType, relation::kType) != 0)
 		return B_OK;
 
-	// the document first: its reference list, and the places in the text that cite its entries
-	BPath path(&file);
+	// the document first: its reference list, and the places in the text that cite its entries. The work (a Reference) has no text of its own: the files that publish it have (found by the
+	// DOI or the arXiv id that both have, so that the server need not be asked while it waits for this answer).
+	std::vector<entry_ref> documents(1, file);
+	if (store::IsReference(file)) {
+		BNode node(&file);
+		BString doi, arxivId;
+		node.ReadAttrString(attr::kIdentifier, &doi);
+		node.ReadAttrString(attr::kArxivId, &arxivId);
+		documents = store::FindPublications(NormalizeDoi(doi.String()), arxivId.String(), file);
+	}
 	DocumentFacts facts;
-	status_t status = ReadDocumentFacts(path.Path(), kCitationPages, &facts);
-	if (status != B_OK)
+	std::vector<CitedWork> works;
+	status_t status = documents.empty() ? B_OK : B_ENTRY_NOT_FOUND;
+	for (const entry_ref& document : documents) {
+		BPath path(&document);
+		DocumentFacts read;
+		status = ReadDocumentFacts(path.Path(), kCitationPages, &read);
+		if (status != B_OK)
+			continue;
+		works = CitedWorks(ParseReferences(read.pages), kMaxCitedWorks);
+		if (!works.empty()) {
+			facts = read;
+			break;
+		}
+	}
+	if (documents.size() == 1 && documents.front() == file && status != B_OK)
 		return status;
-	ParsedReferences parsed = ParseReferences(facts.pages);
-	std::vector<CitedWork> works = CitedWorks(parsed, kMaxCitedWorks);
 	const char* from = "the document";
 	if (works.empty()) {
 		works = _CitedWorksFromOpenAlex(file);
@@ -781,9 +1031,11 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	const size_t withFacts = _AddCitationFacts(file, facts, &works);
 	const int32 local = citation::AddItems(file, works, reply);
-	spdlog::info("{} cites {} works ({}), {} on this computer", file.name, works.size(), from, local);
-	fSummary = std::to_string(works.size()) + " cited works from " + from + ", " + std::to_string(local) + " on this computer.";
+	spdlog::info("{} cites {} works ({}), {} on this computer, {} with intents", file.name, works.size(), from, local, withFacts);
+	fSummary = std::to_string(works.size()) + " cited works from " + from + ", " + std::to_string(local) + " on this computer"
+		+ (withFacts > 0 ? ", " + std::to_string(withFacts) + " with intents from Semantic Scholar." : ".");
 	return B_OK;
 }
 

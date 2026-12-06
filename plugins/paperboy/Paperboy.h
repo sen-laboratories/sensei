@@ -36,6 +36,11 @@ public:
 	 * @param overwrite replace title, authors, ... that the file has (Shift in the menu of Tracker), else only fill what is missing
 	 */
 	status_t					Enrich(entry_ref* file, BMessage* reply, bool overwrite);
+	/**
+	 * Enriches a Reference (the work, no file of a paper): what it knows of the work is looked up (by its DOI, else by its arXiv id, else by what its citation or title and authors say, at Crossref:
+	 * only a work that is the same by title, year and first author), and the data of the work is written into it. Nothing is guessed.
+	 */
+	status_t					EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite);
 	/** @param self contained relations are wanted: a paper has none, the reply stays empty */
 	status_t					Extract(const entry_ref& file, bool self, BMessage* reply);
 
@@ -54,6 +59,9 @@ public:
 	const std::string&			Summary() const { return fSummary; }
 	/** The headline of the notification for it: "Paper enriched", "Title from the document" or "Paper not enriched". */
 	const std::string&			SummaryTitle() const { return fSummaryTitle; }
+
+	/** Writes the title page as the thumbnail of the file, replacing one that is there (--thumbnail). @return B_OK, or why not */
+	status_t					MakeThumbnail(const entry_ref& file);
 
 	/** Prints what is read from the beginning of the document (fields, the title-like text, the first page): what a lookup works with. */
 	status_t					PrintFacts(const entry_ref& file);
@@ -91,8 +99,15 @@ private:
 	int32						_AskWhich(const std::vector<sen::Candidate>& candidates);
 	/** The works that the paper of a file cites, as OpenAlex has them (what the file stored, else asked), for a document whose reference list cannot be read. */
 	std::vector<paperboy::CitedWork> _CitedWorksFromOpenAlex(const entry_ref& file);
+	/** Puts the intents and the influence of Semantic Scholar into the works that the paper of @p file cites (setting `intents`); nothing if the paper has no DOI or arXiv id that is known, or the
+	 *  service does not answer. @return how many works got something */
+	size_t						_AddCitationFacts(const entry_ref& file, const DocumentFacts& facts, std::vector<paperboy::CitedWork>* works);
 	/** The works that a paper cites, with DOI and title where OpenAlex has them. */
 	void						_FetchReferences(const paperboy::Paper& paper, std::vector<paperboy::Reference>* references);
+	/** The title page of the document as the thumbnail of the file (setting `thumbnail`); one that is there stays unless @p replace. @return true if it was written */
+	bool						_WriteThumbnail(const entry_ref& file, bool replace);
+	/** The thumbnail of a paper is the one of its Reference, if that has none. */
+	void						_ShareThumbnail(const entry_ref& from, const entry_ref& to);
 	/** @return true if the file was renamed after the pattern of the settings */
 	bool						_Rename(entry_ref* file, const paperboy::Paper& paper);
 	/** A title that the document gives: its Title field if that looks like a title, else its biggest text on the first page. */

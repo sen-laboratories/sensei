@@ -37,6 +37,7 @@ resource(20, "SEN:plugin:hasSettings") true;
 resource file_types message {
     "types" = "application/pdf",
     "types" = "application/epub+zip",
+    "types" = "entity/x-vnd.sen-labs.entity.reference",
     "types" = "relation/x-vnd.sen-labs.relation.citation"
 };
 

@@ -19,6 +19,7 @@
 #include "PaperCitations.h"
 #include "PaperConfidence.h"
 #include "PaperDoi.h"
+#include "PaperIntents.h"
 #include "PaperJson.h"
 #include "PaperName.h"
 #include "PaperPeople.h"
@@ -335,6 +336,12 @@ TestSettings()
 	CHECK(settings.semanticScholar && settings.dblp && settings.arxiv);
 	ParseSettings("dblp = no\nsemantic_scholar = off\n", &settings);
 	CHECK(!settings.dblp && !settings.semanticScholar && settings.arxiv);
+
+	// the thumbnail of the title page: on by default
+	CHECK(settings.thumbnail);
+	ParseSettings("thumbnail = no\n", &settings);
+	CHECK(!settings.thumbnail);
+	CHECK(ValidateSetting("thumbnail", "yes") && !ValidateSetting("thumbnail", "maybe"));
 
 	// the authors: all of them (the first ten) by default
 	CHECK_EQ(settings.authors, "all");
@@ -1026,6 +1033,102 @@ TestReferencesAuthorYear()
 
 
 static void
+TestCrossref()
+{
+	using namespace paperboy;
+	CHECK(CrossrefBibliographicUrl("Vaswani").find("https://api.crossref.org/works?query.bibliographic=Vaswani&rows=5") == 0);
+	const std::string body = R"({"status":"ok","message":{"items":[
+		{"DOI":"10.5555/3295222.3295349","title":["Attention is all you need"],"issued":{"date-parts":[[2017,12,4]]},"author":[{"given":"Ashish","family":"Vaswani"},{"given":"Noam","family":"Shazeer"}]},
+		{"DOI":"10.1000/OTHER","title":["Attention is all you need: a survey"],"issued":{"date-parts":[[2021]]},"author":[{"family":"Doe"}]},
+		{"DOI":"10.1000/nottitle"},
+		{"DOI":"10.1000/preprint","title":["Attention is all you need"],"issued":{"date-parts":[[2016]]},"author":[{"family":"Vaswani"}]}]}})";
+	std::vector<CrossrefWork> works;
+	CHECK(ParseCrossrefWorks(body, &works));
+	CHECK(works.size() == 3);
+	CHECK(works[0].doi == "10.5555/3295222.3295349" && works[0].year == 2017 && works[0].families.size() == 2);
+	CHECK(!ParseCrossrefWorks("<html>", &works) && !ParseCrossrefWorks("{\"message\":{}}", &works));
+
+	// the title, the year (one off at most) and the first author must fit
+	// (the two Vaswani works have the same title and a year that fits: it is not told which is meant)
+	CHECK(BestCrossrefMatch(works, "Attention is all you need", {"Vaswani"}, 2017) == -1);
+	CHECK(BestCrossrefMatch(works, "Attention is all you need", {"Vaswani"}, 2018) == 0);		// 2017 is one off, 2016 is two off
+	CHECK(BestCrossrefMatch(works, "Attention is all you need", {"Vaswani"}, 2015) == 2);
+	CHECK(BestCrossrefMatch(works, "Attention Is All You Need.", {"Vaswani"}, 2019) == -1);
+	CHECK(BestCrossrefMatch(works, "Attention is all you need", {"Smith"}, 2018) == -1);			// another first author
+	CHECK(BestCrossrefMatch(works, "Attention is all you need", {"vaswani"}, 0) == -1);				// no year: two fit
+	CHECK(BestCrossrefMatch(works, "Something else entirely", {}, 0) == -1);
+	CHECK(BestCrossrefMatch(works, "", {}, 0) == -1);
+}
+
+
+static void
+TestIntents()
+{
+	using namespace paperboy;
+	CHECK_EQ(SemanticScholarPaperId("10.1038/NATURE14539", ""), "DOI:10.1038/nature14539");
+	CHECK_EQ(SemanticScholarPaperId("10.48550/arXiv.1706.03762", ""), "ARXIV:1706.03762");
+	CHECK_EQ(SemanticScholarPaperId("", "1706.03762"), "ARXIV:1706.03762");
+	CHECK_EQ(SemanticScholarPaperId("", ""), "");
+	CHECK(SemanticScholarReferencesUrl("ARXIV:1706.03762").find("/paper/ARXIV%3A1706.03762/references?fields=") != std::string::npos);
+	CHECK(SemanticScholarReferencesUrl("ARXIV:1706.03762", 1000).find("&offset=1000") != std::string::npos);
+	CHECK_EQ(CitoTermOfIntent("methodology"), "cito:usesMethodIn");
+	CHECK_EQ(CitoTermOfIntent("Background"), "cito:obtainsBackgroundFrom");
+	CHECK_EQ(CitoTermOfIntent("result"), "cito:usesConclusionsFrom");
+	CHECK_EQ(CitoTermOfIntent("something else"), "");
+
+	const std::string body = R"({"offset":0,"next":3,"data":[
+		{"contexts":["x"],"isInfluential":true,"intents":["methodology","background","methodology","unknown"],
+		 "citedPaper":{"paperId":"a","externalIds":{"DOI":"10.1000/ABC","ArXiv":"1705.04304"},"title":"A Deep Reinforced Model"}},
+		{"isInfluential":false,"intents":[],"citedPaper":{"paperId":"b","externalIds":{"DOI":"10.1000/plain"},"title":"Plain citation"}},
+		{"isInfluential":false,"intents":["result"],"citedPaper":{"paperId":"c","externalIds":{},"title":"Only a Title: With Punctuation!"}},
+		{"isInfluential":true,"intents":[],"citedPaper":{"paperId":"d","externalIds":{},"title":"Twice"}},
+		{"isInfluential":false,"intents":["background"],"citedPaper":{"paperId":"e","externalIds":{},"title":"Twice"}},
+		{"intents":["background"],"citedPaper":null}]})";
+	std::vector<CitationFacts> facts;
+	int next = 0;
+	CHECK(ParseSemanticScholarReferences(body, &facts, &next));
+	CHECK(next == 3);
+	// the one with no intent and no word on influence is no fact; "unknown" has no term; a null cited paper is skipped
+	CHECK(facts.size() == 5);
+	if (facts.size() == 5) {
+		CHECK_EQ(facts[0].doi, "10.1000/abc");
+		CHECK_EQ(facts[0].arxivId, "1705.04304");
+		CHECK(facts[0].intents.size() == 2 && facts[0].intents[0] == "cito:usesMethodIn" && facts[0].intents[1] == "cito:obtainsBackgroundFrom");
+		CHECK(facts[0].influential == 1 && facts[1].influential == 0 && facts[1].intents.empty());
+	}
+	CHECK(!ParseSemanticScholarReferences("<html>", &facts, &next));
+	CHECK(!ParseSemanticScholarReferences("{\"error\":\"Too Many Requests\"}", &facts, &next));
+	int last = 0;
+	CHECK(ParseSemanticScholarReferences("{\"offset\":0,\"data\":[]}", &facts, &last) && last == -1);
+
+	// the facts find their works: by DOI, else arXiv id, else (unambiguous) title
+	auto work = [](const std::string& entry) {
+		CitedWork w;
+		w.entry = ParseReferenceEntry(entry);
+		w.key = WorkKey(w.entry);
+		w.places.push_back(CitationPlace());
+		return w;
+	};
+	std::vector<CitedWork> works = {
+		work("Paulus, R. (2018). A Deep Reinforced Model. doi:10.1000/abc"),
+		work("Smith, J. (2017). Plain citation. doi:10.1000/plain"),
+		work("Doe, J. (2016). Only a title: with punctuation. Journal 1, 2-3."),
+		work("Roe, K. (2015). Twice. Journal 4, 5-6."),
+		work("Nobody, N. (2014). Not in the list. Journal 7, 8-9."),
+		work("Other, O. (2018). Cited by another DOI. arXiv:1705.04304"),
+	};
+	const size_t changed = ApplyCitationFacts(facts, &works);
+	CHECK(changed == 4);
+	CHECK(works[0].intents.size() == 2 && works[0].influential == 1);
+	CHECK(works[1].intents.empty() && works[1].influential == 0);
+	CHECK(works[2].intents.size() == 1 && works[2].intents[0] == "cito:usesConclusionsFrom" && works[2].influential == 0);
+	CHECK(works[3].intents.empty() && works[3].influential == -1);			// the title is ambiguous
+	CHECK(works[4].influential == -1);
+	CHECK(works[5].intents.size() == 2);									// found by the arXiv id
+}
+
+
+static void
 TestCitedWorks()
 {
 	using namespace paperboy;
@@ -1138,6 +1241,8 @@ main(int argc, char** argv)
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
 	TestCitedWorks();
+	TestIntents();
+	TestCrossref();
 	TestReferencesAsPdfsGiveThem();
 
 	std::printf("%d checks, %d failed\n", sChecks, sFailures);

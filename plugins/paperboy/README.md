@@ -70,6 +70,7 @@ The attributes are the same for all formats and use the vocabularies that exist 
 | `schema:encoding` | message | one `schema:MediaObject` per place to read the paper (best first): `schema:contentUrl`, `schema:encodingFormat`, `SEN:source` (`unpaywall` or `openalex`), `SEN:oaStatus`, `SEN:version`, `schema:license`, `SEN:isBest` |
 | `SEN:citationCount` | int32 | how often the paper is cited |
 | `paperboy:state` | message | what the plugin found out: `status` (`ok`, `doi_not_found`, `not_in_openalex`), `checked`, `doiSource`, `openAlexId`, `unpaywall`, and a `reference` message per cited work (`id`, `doi`, `title`, `year`; up to 500), so that the extraction needs no network |
+| `Media:Thumbnail` | raw | the title page (first page of the PDF or EPUB) as a PNG of at most 320 pixels, for the icon views of the file manager; one that is there stays (`thumbnail`, `--thumbnail` makes it by hand) |
 | `META:TYPE` | string | `document/scientific-paper` (with the Haiku type `BEOS:TYPE` made sure first) |
 
 The attributes live in BFS: they are lost when the file is copied to another file system. `dc:identifier` is indexed on the volume of an enriched file (needed to find cited papers on this computer); packagefs cannot be indexed.
@@ -78,7 +79,7 @@ The type `document/scientific-paper` and the attribute info of these attributes 
 
 ## The authors
 
-The authors of an enriched paper become **people**: files of the type `entity/x-vnd.sen-labs.entity.person` next to the paper, named after the author, with the *Authorship* relation to the paper (made by the SEN server, like BERT does for the authors of a book). OpenAlex gives the name and, for many authors, the **ORCID iD**. An author with an iD is looked up, by the iD (nobody is guessed from a name):
+The authors of an enriched paper become **people**: files of the type `entity/x-vnd.sen-labs.entity.person` (in the Library, else next to the paper), named after the author, with the *Authorship* relation to the work (its Reference, see below) and to the paper itself, a publication of the work (made by the SEN server, like BERT does for the authors of a book). OpenAlex gives the name and, for many authors, the **ORCID iD**. An author with an iD is looked up, by the iD (nobody is guessed from a name):
 
 | Where | What | Into |
 |---|---|---|
@@ -121,13 +122,27 @@ Paperboy is the application of the relation **Citation** (`relation/x-vnd.sen-la
 1. **Reads the document, locally.** MuPDF gives the text of every page; `core/PaperReferences` finds the reference list (a heading like References, Bibliography, Literaturverzeichnis), splits it into entries (numbered `[1]` / `1.` or author-year: IEEE, Vancouver, APA, Harvard, Chicago, ACM), reads the authors, year, title, DOI and arXiv id of each, and finds the places in the text that cite them (`[3]`, `[4]-[6]`, `(Vaswani et al., 2017)`, `Smith (2010a)`, `{Subramahmian, p46ff}`), with the **pinpoint** that a place gives into the cited work: `p. 46`, `p46ff` (open ended), `pp. 45-67`, `S. 12 f.`, `Sec. 3.2`, `Chapter 2`. A place that does not match exactly one entry is left out. Journal page numbers are those of the cited work, not of a PDF of it.
 2. **Resolves locally.** A cited work that is a file on this computer (a Reference or a paper, found by `dc:identifier` or `SEN:arxivId`, on all volumes, not in the Trash) is a target at once; each place that cites it is its own set of properties of the relation (`SEN:REL:marker`, `SEN:REL:year`, `schema:pageStart`, `schema:pageEnd`, `SEN:REL:section`).
 3. **Hands over the rest as pending items.** Any other cited work is an item with a key (`doi:...`, `arxiv:...`, else `ref:` and a hash of the entry) and a name; the server keeps it as a pending item (compact, not yet an entity). When the relation is opened as a folder, or one item from the menu, the server asks Paperboy again (`sensei::cmd::kMaterialise`) and each item becomes a **Reference** (`entity/x-vnd.sen-labs.entity.reference`) with what the list says (title, authors, year, DOI, arXiv id, the entry as `dcterms:bibliographicCitation`) in the Library folder of the current context; a work that has a file by then is not made again.
-4. **OpenAlex only as a fallback**: if the document has no reference list that can be read (a scan), the cited works of OpenAlex (`referenced_works`, what an enrich stored, else asked) are the items, with the DOI or the OpenAlex id as the key.
+4. **Intents from Semantic Scholar** (setting `intents`): one request (`/paper/{id}/references`, no key; the paper is asked by its DOI or arXiv id) gives for each cited work why it is cited and whether it counts as influential. The intents become CiTO terms (`SEN:REL:Intent`: *background* is `cito:obtainsBackgroundFrom`, *methodology* `cito:usesMethodIn`, *result* `cito:usesConclusionsFrom`) and `SEN:REL:influential`, on every place of the work; they are matched to the cited works by DOI, arXiv id or an unambiguous title. Semantic Scholar has intents only for part of the papers (a recent one has none): then the citations are plain. A service that does not answer leaves them out and nothing else changes.
+5. **OpenAlex only as a fallback**: if the document has no reference list that can be read (a scan), the cited works of OpenAlex (`referenced_works`, what an enrich stored, else asked) are the items, with the DOI or the OpenAlex id as the key.
 
 `SenPaperboy --citations <file>` prints the items that the server would get (no server needed; no network unless the fallback runs).
 
 The older **extraction** (`--extract`, the items of the first versions: label, path, DOI, title, year) is still there; the extract feature of the plugin is off.
 Items of the extraction have an entry for each cited work in each field (the format of the server): `_label` (title, else DOI), `path` (the file on this computer that has the cited DOI as `dc:identifier`, else `https://doi.org/<doi>`), `doi`, `title`, `year`; the fields are mapped to `SEN:TO:PATH`, `dc:identifier`, `dc:title` and `SEN:REL:year`. A paper has no contained relations: a request for them (`--self`) is answered with nothing.
 The papers that cite this one are not stored (only their number); relations are the business of the server, the plugin writes none.
+
+## The work: the Reference of a paper
+
+A paper (the file) is one **publication** of a work; the work itself is a **Reference** (`entity/x-vnd.sen-labs.entity.reference`, the `fabio:Work` of the papers ontology). The PDF, the preprint, an EPUB are files that are published as the same Reference. With the setting `reference` (on) an enrichment does this after the metadata is written:
+
+1. **Finds the Reference** of the paper by its DOI, else its arXiv id, else its OpenAlex id (`dc:identifier`, `SEN:arxivId`, `SEN:openAlexId` are indexed): another paper may have made it from its reference list, or the preprint was enriched before. If there is none it is **made** in the Library of the current context, named after the title.
+2. **Writes the work into it**: the same bibliographic and access data as into the file (what is there stays, `overwrite` replaces it), and the ids. The Reference has no `paperboy:state`: it is the result, not a file that was enriched. The thumbnail of the paper is the one of its Reference, if that has none.
+3. **Relates the file to it** (the relation **Publication**, `schema:exampleOfWork`, both directions, written by the server) with the **stage of the version** where the sources say it: an arXiv paper, or one of the type *preprint*, is a preprint; otherwise the stage is left empty (nothing is guessed).
+4. **Relates the authors to the work first** (Authorship), and to the file too, which is one of its publications, so that the way from the PDF to its authors stays one step. **Moves the Source Institution** of the paper to the Reference: the institutions that the authors' positions say the paper comes from are related to the Reference, and a relation that an earlier enrichment made at the file is taken away.
+
+The **citations of a Reference** are read from the files that publish it: the server asks Paperboy (the same lazy relation), and Paperboy finds the PDF or EPUB with the same DOI or arXiv id (a query, not a question to the server, which waits for the answer) and reads its reference list. A Reference without a file on this computer has the citations that OpenAlex lists, if it has a DOI.
+
+**Enriching a Reference** (Enrich on the entity, for example one that was made from a citation) looks the work up: by its DOI, else its arXiv id, else (when it has no id) its citation text or title and authors are sent to **Crossref** (`query.bibliographic`). A work counts only if it is the same one: the title is nearly the same (85 %), the year is the same or one off (a preprint and the published paper) and the first author's family name is one of the authors. Two that fit equally well are no answer. The data of the work is then written into the Reference as above. Nothing is changed if no source knows the work for sure; a Reference with no year in it can hardly be matched by Crossref (the same title is often registered more than once).
 
 ## Settings
 
@@ -146,6 +161,9 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `semantic_scholar`, `dblp`, `arxiv` | yes | ask this source for a paper that OpenAlex does not know (`arxiv = no` also stops the look-up of an arXiv identifier of the document) |
 | `authors` | all | make people of the authors of an enriched paper: `all`, `orcid` (only those with an ORCID iD) or `no` |
 | `affiliations` | yes | make institutions of the affiliations of the authors (those with a ROR iD) and affiliate the person with them |
+| `reference` | yes | make the Reference (the work) of an enriched paper and relate the file to it as a publication; the institutions of the paper go to the Reference |
+| `intents` | yes | the citations of a paper get the intents and the influence that Semantic Scholar says (one request, no key) |
+| `thumbnail` | yes | the title page becomes the thumbnail of the file (an existing thumbnail stays, unless `overwrite`) |
 | `max_pages` | 3 | pages from the start that are searched for a DOI |
 | `local_only` | no | extraction: only cited papers that are on this computer |
 

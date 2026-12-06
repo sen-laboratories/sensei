@@ -38,7 +38,7 @@ public:
 	 * gives (see PaperConfidence.h). The evidence is kept from Affiliate() until now, and then forgotten: call it when all the authors of the paper are done.
 	 * @return the number of institutions that the paper is related to
 	 */
-	int32			RelatePaper(const entry_ref& paper);
+	int32			RelatePaper(const entry_ref& paper, const entry_ref* from = NULL);
 
 	/** how many institution files were made (not found) */
 	int32			Made() const { return fMade; }
@@ -50,6 +50,8 @@ private:
 	status_t		_Relate(const entry_ref& person, const entry_ref& institution, const paperboy::Stay& stay);
 	/** the paper comes from the institution (the Source Institution relation, stored at the paper: the same institution of several authors is one relation) */
 	status_t		_RelatePaper(const entry_ref& paper, const entry_ref& institution, double confidence);
+	/** the relation of the paper to the institution is taken away (it moved to the Reference of the paper): what is not there is no error */
+	void			_UnrelatePaper(const entry_ref& paper, const entry_ref& institution);
 
 	/** what the authors' stays say for "the paper comes from this institution", by the ROR id: the institution and the evidence of each author */
 	struct Production {

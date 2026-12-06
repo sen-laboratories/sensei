@@ -37,10 +37,12 @@ public:
 
 	/**
 	 * Makes the authors of a paper. An author that cannot be made or related is skipped, with a message: it does not undo the others or the paper.
-	 * @param file the enriched paper (the people are made in its folder)
+	 * @param file the enriched paper (the people are related to it)
+	 * @param work the Reference of the paper, if it has one: the authors are related to it as well as to the file (a publication of the work), and the institutions that the paper comes from
+	 *             are related to it, not to the file (the Source Institution of the file moves)
 	 * @return the number of authors that are people with a relation to the paper now
 	 */
-	int32			MakeAuthors(const entry_ref& file, const paperboy::Paper& paper);
+	int32			MakeAuthors(const entry_ref& file, const paperboy::Paper& paper, const entry_ref* work = NULL);
 
 	/** the institutions that were made for the authors (not found: the ones that are there already) */
 	int32			InstitutionsMade() const { return fInstitutions.Made(); }

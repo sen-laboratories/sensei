@@ -29,6 +29,8 @@ struct CitedWork {
 	std::string key;							///< see WorkKey()
 	ReferenceEntry entry;
 	std::vector<CitationPlace> places;			///< at least one (an entry that the text does not name has one with no marker)
+	std::vector<std::string> intents;			///< why it is cited, CiTO terms (cito:usesMethodIn), from Semantic Scholar (see PaperIntents.h); empty if not known
+	int influential = -1;						///< Semantic Scholar's influential citation: 1 yes, 0 no, -1 not known
 };
 
 /**

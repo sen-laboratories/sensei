@@ -130,3 +130,24 @@ StripTags(const std::string& html)
 }
 
 }	// namespace paperboy
+
+
+namespace paperboy {
+
+std::string
+TruncateUtf8(const std::string& text, size_t limit)
+{
+	std::string name = text;
+	if (name.size() > limit) {
+		name.resize(limit);
+		while (!name.empty() && ((unsigned char) name.back() & 0xC0) == 0x80)
+			name.pop_back();
+		if (!name.empty() && (unsigned char) name.back() >= 0xC0)
+			name.pop_back();
+	}
+	while (!name.empty() && (name.back() == ' ' || name.back() == '.'))
+		name.pop_back();
+	return name;
+}
+
+}	// namespace paperboy

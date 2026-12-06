@@ -156,11 +156,12 @@ App::_PrintUsage(const char* error) const
 		"  --auto            enrich: if several papers have the title, take the best without asking (see the setting choose)\n"
 		"  --no-unpaywall    do not ask Unpaywall, use the open access data of OpenAlex\n"
 		"  --text            print the text of all pages (a form feed between them), what the reference list is read from\n"
+		"  --thumbnail       write the title page as the thumbnail of the file (replaces one that is there)\n"
 		"  --facts           print what is read from the beginning of the document (the fields, the title, the first page)\n"
 		"  --debug           print the reply\n"
 		"\n"
 		"Settings: ~/config/settings/" << kSettingsFile << " (key = value lines: email, unpaywall, rename, rename_pattern,\n"
-		"overwrite, title_search, choose, max_pages, local_only).\n";
+		"overwrite, title_search, choose, reference, intents, thumbnail, max_pages, local_only).\n";
 }
 
 
@@ -170,7 +171,7 @@ App::ArgvReceived(int32 argc, char** argv)
 	fNotify = false;		// a person at the command line reads the output
 	fCommandLine = true;
 	uint32 what = sensei::cmd::kExtract;
-	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false;
+	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false;
 	std::vector<std::string> files;
 
 	for (int32 i = 1; i < argc; i++) {
@@ -199,6 +200,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			facts = true;
 		} else if (strcmp(arg, "--text") == 0) {
 			text = true;
+		} else if (strcmp(arg, "--thumbnail") == 0) {
+			thumbnail = true;
 		} else if (strcmp(arg, "--overwrite") == 0) {
 			overwrite = true;
 		} else if (strcmp(arg, "--auto") == 0) {
@@ -250,6 +253,13 @@ App::ArgvReceived(int32 argc, char** argv)
 		}
 		if (text) {
 			_Service()->PrintText(ref);
+			continue;
+		}
+		if (thumbnail) {
+			const status_t made = _Service()->MakeThumbnail(ref);
+			std::cout << file << (made == B_OK ? ": thumbnail written" : ": no thumbnail") << std::endl;
+			if (made != B_OK)
+				fExitCode = 1;
 			continue;
 		}
 		if (facts) {

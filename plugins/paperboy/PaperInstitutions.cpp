@@ -102,14 +102,17 @@ InstitutionMaker::Affiliate(const entry_ref& person, const entry_ref& paper, con
 
 
 int32
-InstitutionMaker::RelatePaper(const entry_ref& paper)
+InstitutionMaker::RelatePaper(const entry_ref& paper, const entry_ref* from)
 {
 	int32 related = 0;
 	for (const auto& entry : fProduction) {
 		const status_t result = _RelatePaper(paper, entry.second.institution, ProductionConfidence(entry.second.evidence));
-		if (result == B_OK)
+		if (result == B_OK) {
 			related++;
-		else if (result != B_NOT_INITIALIZED)
+			// (what an earlier enrichment related at the file is the relation of the work now)
+			if (from != NULL)
+				_UnrelatePaper(*from, entry.second.institution);
+		} else if (result != B_NOT_INITIALIZED)
 			spdlog::warn("could not relate the paper to the institution {}: {}", entry.first, strerror(result));
 	}
 	fProduction.clear();
@@ -239,6 +242,23 @@ InstitutionMaker::_RelatePaper(const entry_ref& paper, const entry_ref& institut
 		return B_ERROR;
 	}
 	return B_OK;
+}
+
+
+void
+InstitutionMaker::_UnrelatePaper(const entry_ref& paper, const entry_ref& institution)
+{
+	BMessenger server(sen::kServerSignature);
+	if (!server.IsValid())
+		return;
+	BMessage remove(sen::cmd::kRelationRemove), answer;
+	remove.AddString(sen::key::kRelationType, sen::onto::papers::mime::kSourceInstitution);
+	remove.AddRef(sen::key::kSourceRef, &paper);
+	remove.AddRef(sen::key::kTargetRef, &institution);
+	remove.AddBool(sen::key::kAllRelations, true);
+	// (no relation there is the usual answer: the paper is enriched the first time, or the move was done)
+	if (AskServer(server, &remove, &answer) == B_OK && answer.GetInt32(sen::key::kStatus, 0) < 400)
+		spdlog::info("the institution of {} is the one of its work now", paper.name);
 }
 
 

@@ -51,4 +51,25 @@ bool ParseSemanticScholarSearch(const std::string& json, std::vector<Paper>* pap
 /** @brief The hits of a search of DBLP (`/search/publ/api?format=json`); false if the body is not its JSON (a page that asks for proof of being no bot is HTML). */
 bool ParseDblpSearch(const std::string& json, std::vector<Paper>* papers);
 
+/** @brief One work of a Crossref search by a bibliographic citation. */
+struct CrossrefWork {
+	std::string doi;							///< bare, lower case
+	std::string title;
+	int year = 0;
+	std::vector<std::string> families;			///< the family names of the authors, in order
+};
+
+/** @brief `https://api.crossref.org/works?query.bibliographic=...`: the best five works for a citation as a reference list gives it (title, authors, year, journal). */
+std::string CrossrefBibliographicUrl(const std::string& citation);
+
+/** @brief The works of an answer of Crossref (`message.items`); false if the body is not such an answer. */
+bool ParseCrossrefWorks(const std::string& json, std::vector<CrossrefWork>* works);
+
+/**
+ * @brief The work among @p works that IS the cited work, or -1. Nothing is guessed: the title must be (nearly) the same (@p minTitleSimilarity), the year must be the same or one off
+ * (a preprint and the published paper) if the entry has one, and the family name of the first author of the entry must be one of the work's authors if the entry has authors. The
+ * best title wins; two that are equally good are no answer.
+ */
+int BestCrossrefMatch(const std::vector<CrossrefWork>& works, const std::string& title, const std::vector<std::string>& families, int year, double minTitleSimilarity = 0.85);
+
 }	// namespace paperboy
