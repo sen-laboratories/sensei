@@ -21,6 +21,7 @@
 #include "PaperJson.h"
 #include "PaperName.h"
 #include "PaperPeople.h"
+#include "PaperReferences.h"
 #include "PaperSettings.h"
 #include "PaperSources.h"
 #include "PaperString.h"
@@ -778,6 +779,247 @@ TestConfidence()
 }
 
 
+static std::vector<std::string>
+Pages(const std::string& text)
+{
+	std::vector<std::string> pages;
+	size_t start = 0;
+	for (size_t i = 0; i <= text.size(); i++) {
+		if (i == text.size() || text[i] == '\f') {
+			pages.push_back(text.substr(start, i - start));
+			start = i + 1;
+		}
+	}
+	return pages;
+}
+
+/** the citations of one entry, in the order of the text */
+static std::vector<paperboy::TextCitation>
+CitationsOf(const paperboy::ParsedReferences& parsed, int entry)
+{
+	std::vector<paperboy::TextCitation> found;
+	for (const paperboy::TextCitation& citation : parsed.citations) {
+		if (citation.entry == entry)
+			found.push_back(citation);
+	}
+	return found;
+}
+
+static int
+IndexOfFamily(const paperboy::ParsedReferences& parsed, const char* family, int year = 0, const char* suffix = "")
+{
+	for (size_t i = 0; i < parsed.entries.size(); i++) {
+		const paperboy::ReferenceEntry& entry = parsed.entries[i];
+		if (!entry.authors.empty() && entry.authors[0] == family && (year == 0 || entry.year == year) && entry.yearSuffix == suffix)
+			return (int) i;
+	}
+	return -1;
+}
+
+static void
+TestPinpoints()
+{
+	using paperboy::ParsePinpoint;
+	auto pin = ParsePinpoint("p. 46");
+	CHECK(pin.pageStart == 46 && pin.pageEnd == 0 && !pin.openEnded && pin.section.empty());
+	pin = ParsePinpoint("p46ff");
+	CHECK(pin.pageStart == 46 && pin.pageEnd == 0 && pin.openEnded);
+	pin = ParsePinpoint("p. 46ff.");
+	CHECK(pin.pageStart == 46 && pin.openEnded);
+	pin = ParsePinpoint("p. 46f");
+	CHECK(pin.pageStart == 46 && pin.pageEnd == 47 && !pin.openEnded);
+	pin = ParsePinpoint("pp. 45-67");
+	CHECK(pin.pageStart == 45 && pin.pageEnd == 67);
+	pin = ParsePinpoint("pp. 45\xE2\x80\x93" "67");
+	CHECK(pin.pageStart == 45 && pin.pageEnd == 67);
+	pin = ParsePinpoint("pp. 45--7");
+	CHECK(pin.pageStart == 45 && pin.pageEnd == 47);			// (the end keeps the digits it leaves out)
+	pin = ParsePinpoint("pp. 1234-45");
+	CHECK(pin.pageStart == 1234 && pin.pageEnd == 1245);
+	pin = ParsePinpoint("page 12 to 15");
+	CHECK(pin.pageStart == 12 && pin.pageEnd == 15);
+	pin = ParsePinpoint("S. 12 f.");
+	CHECK(pin.pageStart == 12 && pin.pageEnd == 13);
+	pin = ParsePinpoint("Seite 7 bis 9");
+	CHECK(pin.pageStart == 7 && pin.pageEnd == 9);
+	pin = ParsePinpoint("pp. 9-3");								// (an end before the start is no range)
+	CHECK(pin.pageStart == 9 && pin.pageEnd == 0);
+
+	pin = ParsePinpoint("Sec. 3.2");
+	CHECK(pin.pageStart == 0 && pin.section == "Section 3.2");
+	pin = ParsePinpoint("\xC2\xA7" "3");
+	CHECK_EQ(pin.section, "\xC2\xA7" "3");
+	pin = ParsePinpoint("Chapter 2");
+	CHECK_EQ(pin.section, "Chapter 2");
+	pin = ParsePinpoint("Fig. 3");
+	CHECK_EQ(pin.section, "Figure 3");
+	pin = ParsePinpoint("Kap. 4");
+	CHECK_EQ(pin.section, "Chapter 4");
+	pin = ParsePinpoint("p. 46, Section 3");
+	CHECK(pin.pageStart == 46 && pin.section == "Section 3");
+
+	// a bare number is a page only when the caller says so (after a year: "Smith 2010: 46")
+	CHECK(ParsePinpoint("46").IsEmpty());
+	CHECK(ParsePinpoint("46", true).pageStart == 46);
+	CHECK(ParsePinpoint("see the appendix").IsEmpty());
+	CHECK(ParsePinpoint("").IsEmpty());
+	CHECK(ParsePinpoint("spaces 12").IsEmpty());					// ("spaces" is no page word)
+}
+
+static void
+TestFoldName()
+{
+	using paperboy::FoldName;
+	CHECK_EQ(FoldName("M\xC3\xBCller"), "muller");
+	CHECK_EQ(FoldName("\xC5\x81ukasz Kaiser"), "lukasz kaiser");
+	CHECK_EQ(FoldName("O'Brien"), "obrien");
+	CHECK_EQ(FoldName("O\xE2\x80\x99" "Brien"), "obrien");
+	CHECK_EQ(FoldName("Stra\xC3\x9F" "e"), "strasse");
+	CHECK_EQ(FoldName("  van  der   Maaten, "), "van der maaten");
+	CHECK_EQ(FoldName("\xC3\x98rsted"), "orsted");
+	CHECK_EQ(FoldName("\xE6\x9D\x8E"), "\xE6\x9D\x8E");			// (other scripts stay)
+}
+
+static void
+TestReferenceEntries()
+{
+	using paperboy::ParseReferenceEntry;
+	auto entry = ParseReferenceEntry("Vaswani, A., Shazeer, N., & Polosukhin, I. (2017). Attention is all you need. arXiv:1706.03762v5");
+	CHECK(entry.authors.size() == 3 && entry.authors[0] == "Vaswani" && entry.authors[2] == "Polosukhin");
+	CHECK(entry.year == 2017 && entry.title == "Attention is all you need" && entry.arxivId == "1706.03762");
+
+	entry = ParseReferenceEntry("Smith J, Jones K, Lee M, Brown T. Effect of treatment. N Engl J Med. 2010;363(5):123-30. doi:10.1056/NEJMoa1000001");
+	CHECK(entry.authors.size() == 4 && entry.authors[0] == "Smith" && entry.authors[3] == "Brown");
+	CHECK(entry.year == 2010 && entry.title == "Effect of treatment" && entry.doi == "10.1056/nejmoa1000001");
+
+	entry = ParseReferenceEntry("Laurens van der Maaten and Geoffrey Hinton. 2008. Visualizing data using t-SNE. JMLR 9, 2579-2605.");
+	CHECK(entry.authors.size() == 2 && entry.authors[0] == "van der Maaten" && entry.authors[1] == "Hinton");
+	CHECK(entry.year == 2008 && entry.title == "Visualizing data using t-SNE");
+
+	entry = ParseReferenceEntry("Garcia-Lopez A, et al. A study of metabolism. Nature. 2015;520:100-4.");
+	CHECK(entry.authors.size() == 1 && entry.authors[0] == "Garcia-Lopez" && entry.etAl && entry.year == 2015);
+
+	// a number in the title or an address is no year
+	entry = ParseReferenceEntry("Doe, J. (2019). The 1984 problem. https://example.org/2005/report");
+	CHECK(entry.year == 2019 && entry.title == "The 1984 problem");
+
+	CHECK_EQ(ParseReferenceEntry("Smith, J. (2010a). T. J.").Label(), "Smith 2010a");
+	CHECK_EQ(ParseReferenceEntry("Smith, J., & Jones, K. (2010). T. J.").Label(), "Smith and Jones 2010");
+	CHECK_EQ(ParseReferenceEntry("Smith, J., Jones, K., & Lee, M. (2010). T. J.").Label(), "Smith et al. 2010");
+}
+
+static void
+TestReferencesNumbered()
+{
+	auto ieee = paperboy::ParseReferences(Pages(ReadFixture("refs-ieee.txt")));
+	CHECK(ieee.numbered && ieee.listPage == 3 && ieee.entries.size() == 6);
+	if (ieee.entries.size() == 6) {
+		CHECK(ieee.entries[0].number == 1 && ieee.entries[5].number == 6);
+		CHECK(ieee.entries[0].authors.size() == 8 && ieee.entries[0].authors[0] == "Vaswani");
+		CHECK(ieee.entries[0].year == 2017 && ieee.entries[0].title == "Attention is all you need");
+		CHECK_EQ(ieee.entries[0].doi, "10.48550/arxiv.1706.03762");
+		CHECK(ieee.entries[2].authors[0] == "He" && ieee.entries[2].year == 2016);
+		CHECK_EQ(ieee.entries[4].arxivId, "1412.6980");
+	}
+	// [1], [2], [3], [4]-[6] and the pinpoints; [99] is not an entry
+	CHECK(CitationsOf(ieee, 0).size() == 2u);
+	auto first = CitationsOf(ieee, 0);
+	CHECK(first.size() == 2 && first[0].pinpoint.IsEmpty() && first[1].pinpoint.pageStart == 46);
+	CHECK(first.size() == 2 && first[0].page == 1 && first[0].marker == "[1]");
+	auto second = CitationsOf(ieee, 1);
+	CHECK(second.size() == 2 && second[1].pinpoint.section == "Section 3.2");
+	CHECK(CitationsOf(ieee, 4).size() == 2u);						// [5] inside [4]-[6], and [5, pp. 45-67] on page 2
+	auto fifth = CitationsOf(ieee, 4);
+	CHECK(fifth.size() == 2 && fifth[1].page == 2 && fifth[1].pinpoint.pageStart == 45 && fifth[1].pinpoint.pageEnd == 67);
+	CHECK(ieee.citations.size() == 10u);
+
+	auto vancouver = paperboy::ParseReferences(Pages(ReadFixture("refs-vancouver.txt")));
+	CHECK(vancouver.numbered && vancouver.entries.size() == 5);
+	if (vancouver.entries.size() == 5) {
+		CHECK(vancouver.entries[0].authors.size() == 4 && vancouver.entries[0].authors[0] == "Smith" && vancouver.entries[0].year == 2010);
+		CHECK_EQ(vancouver.entries[0].title, "Effect of treatment on outcomes in a randomized trial");
+		CHECK_EQ(vancouver.entries[0].doi, "10.1056/nejmoa1000001");
+		CHECK(vancouver.entries[1].authors[0] == "M\xC3\xBCller" && vancouver.entries[2].etAl);
+	}
+	// [1,3] and [2, 4-5]; the "(1)" in the text is not a marker
+	CHECK(vancouver.citations.size() == 5u);
+	CHECK(!CitationsOf(vancouver, 0).empty() && !CitationsOf(vancouver, 2).empty() && !CitationsOf(vancouver, 4).empty());
+}
+
+static void
+TestReferencesAuthorYear()
+{
+	auto apa = paperboy::ParseReferences(Pages(ReadFixture("refs-apa.txt")));
+	CHECK(!apa.numbered && apa.listPage == 2 && apa.entries.size() == 8);
+	const int brown = IndexOfFamily(apa, "Brown", 2020), devlin = IndexOfFamily(apa, "Devlin"), hochreiter = IndexOfFamily(apa, "Hochreiter");
+	const int muller = IndexOfFamily(apa, "M\xC3\xBCller"), smithA = IndexOfFamily(apa, "Smith", 2010, "a"), smithB = IndexOfFamily(apa, "Smith", 2010, "b");
+	const int sub = IndexOfFamily(apa, "Subramahmian"), vaswani = IndexOfFamily(apa, "Vaswani");
+	CHECK(brown >= 0 && devlin >= 0 && hochreiter >= 0 && muller >= 0 && smithA >= 0 && smithB >= 0 && sub >= 0 && vaswani >= 0);
+	if (brown < 0 || devlin < 0 || hochreiter < 0 || muller < 0 || smithA < 0 || smithB < 0 || sub < 0 || vaswani < 0)
+		return;
+	CHECK(apa.entries[brown].etAl && apa.entries[brown].title == "Language models are few-shot learners");
+	CHECK_EQ(apa.entries[devlin].doi, "10.18653/v1/n19-1423");								// (not the one of the entry before: the wrapped lines belong to their own entry)
+	CHECK(apa.entries[devlin].authors.size() == 4 && apa.entries[devlin].title.rfind("BERT:", 0) == 0);
+	CHECK(apa.entries[hochreiter].authors.size() == 2 && apa.entries[hochreiter].year == 1997);
+	CHECK_EQ(apa.entries[vaswani].arxivId, "1706.03762");
+	CHECK(apa.entries[vaswani].authors.size() == 8);
+	CHECK(apa.entries[sub].title.find("starts with a name") != std::string::npos);			// (the title wraps over lines)
+
+	auto vas = CitationsOf(apa, vaswani);
+	CHECK(vas.size() == 2 && vas[0].pinpoint.IsEmpty() && vas[1].pinpoint.pageStart == 5 && vas[1].pinpoint.pageEnd == 7);	// (Vaswani et al., 2017) and Vaswani et al. (2017, pp. 5-7)
+	CHECK(CitationsOf(apa, devlin).size() == 1u);												// (Devlin, Chang, Lee, & Toutanova, 2019; see also ...)
+	auto bro = CitationsOf(apa, brown);
+	CHECK(bro.size() == 1 && bro[0].pinpoint.pageStart == 46);
+	CHECK(CitationsOf(apa, hochreiter).size() == 1u);										// narrative: Hochreiter and Schmidhuber (1997)
+	CHECK(CitationsOf(apa, smithA).size() == 1u);											// the letter tells the two Smiths apart
+	CHECK(CitationsOf(apa, smithB).size() == 1u);
+	auto mul = CitationsOf(apa, muller);
+	CHECK(mul.size() == 1 && mul[0].pinpoint.pageStart == 33);								// (Müller, 2012: 33)
+	// {Subramahmian, p46ff}: a name and a pinpoint, no year; the name is only one entry
+	auto subs = CitationsOf(apa, sub);
+	CHECK(subs.size() == 1 && subs[0].pinpoint.pageStart == 46 && subs[0].pinpoint.openEnded && subs[0].pinpoint.pageEnd == 0);
+	CHECK(apa.citations.size() == 9u);														// "Unknown (2001)" is not listed: nothing is guessed
+
+	auto chicago = paperboy::ParseReferences(Pages(ReadFixture("refs-chicago.txt")));
+	CHECK(chicago.entries.size() == 3);
+	if (chicago.entries.size() == 3) {
+		CHECK(chicago.entries[0].authors.size() == 2 && chicago.entries[0].authors[0] == "Bornmann" && chicago.entries[0].authors[1] == "Daniel");
+		CHECK_EQ(chicago.entries[1].title, "The meaning of the impact factor");
+		CHECK(chicago.entries[2].year == 2005 && chicago.entries[2].doi == "10.1073/pnas.0507655102");
+	}
+	CHECK(chicago.citations.size() == 3u);
+	auto hirsch = CitationsOf(chicago, 2);
+	CHECK(hirsch.size() == 1 && hirsch[0].pinpoint.pageStart == 16569);						// Hirsch 2005: 16569
+
+	auto acm = paperboy::ParseReferences(Pages(ReadFixture("refs-acm-de.txt")));
+	CHECK(acm.entries.size() == 4);														// "Anhang" ends the list
+	if (acm.entries.size() == 4) {
+		CHECK_EQ(acm.entries[0].doi, "10.5555/3295222.3295349");								// (the address broken after a slash)
+		CHECK(acm.entries[1].authors.size() == 2 && acm.entries[1].authors[0] == "Kaiser");
+		CHECK_EQ(acm.entries[2].title, "Wie man Daten speichert");							// (a word hyphenated at the end of a line)
+		CHECK(acm.entries[3].authors[0] == "Subramahmian");
+	}
+	auto kaiser = CitationsOf(acm, 1);
+	CHECK(kaiser.size() == 1 && kaiser[0].pinpoint.IsEmpty());								// Łukasz Kaiser (2017)
+	auto nowak = CitationsOf(acm, 2);
+	CHECK(nowak.size() == 1 && nowak[0].pinpoint.pageStart == 12 && nowak[0].pinpoint.pageEnd == 13);	// (Nowak 2018, S. 12 f.)
+	auto braces = CitationsOf(acm, 3);
+	CHECK(braces.size() == 1 && braces[0].pinpoint.openEnded && braces[0].pinpoint.pageStart == 46);
+
+	// no list, no entries: nothing is made up
+	auto none = paperboy::ParseReferences(Pages("Some text\nwith no list at all (Smith, 2010).\n"));
+	CHECK(none.entries.empty() && none.citations.empty() && none.listPage == 0);
+	CHECK(paperboy::ParseReferences(std::vector<std::string>()).entries.empty());
+
+	// two entries of one author and year without letters: a citation that fits both is left out
+	auto twice = paperboy::ParseReferences(Pages(
+		"Text with (Smith, 2010) and (Jones, 2011).\n\fReferences\nSmith, J. (2010). One thing. Journal A, 1, 1-2.\nSmith, J. (2010). Another thing. Journal B, 2, 3-4.\nJones, K. (2011). Third thing. Journal C, 5, 6-7.\n"));
+	CHECK(twice.entries.size() == 3);
+	CHECK(twice.citations.size() == 1u);
+	CHECK(twice.citations.size() == 1 && twice.citations[0].entry == 2);
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -797,6 +1039,11 @@ main(int argc, char** argv)
 	TestSources();
 	TestPeople();
 	TestAffiliations();
+	TestPinpoints();
+	TestFoldName();
+	TestReferenceEntries();
+	TestReferencesNumbered();
+	TestReferencesAuthorYear();
 
 	std::printf("%d checks, %d failed\n", sChecks, sFailures);
 	return sFailures == 0 ? 0 : 1;

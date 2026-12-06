@@ -1,0 +1,22 @@
+A paper on language models
+Introduction
+Language models have grown (Vaswani et al., 2017). Others agree (Devlin, Chang, Lee, & Toutanova, 2019;
+see also Brown et al., 2020, p. 46). Hochreiter and Schmidhuber (1997) used gating, and
+Smith (2010a) and Smith (2010b) differ. {Subramahmian, p46ff}, goes further. Unknown (2001) is not listed.
+Vaswani et al. (2017, pp. 5-7) give the details; (Müller, 2012: 33).
+References
+Brown, T. B., Mann, B., Ryder, N., Subbiah, M., Kaplan, J., Dhariwal, P., et al.
+(2020). Language models are few-shot learners. Advances in Neural Information
+Processing Systems, 33, 1877-1901.
+Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). BERT: Pre-training of deep
+bidirectional transformers for language understanding. NAACL-HLT, 4171-4186.
+https://doi.org/10.18653/v1/N19-1423
+Hochreiter, S., & Schmidhuber, J. (1997). Long short-term memory. Neural Computation,
+9(8), 1735-1780.
+Müller, H. (2012). Über die Sprache. Berlin: Verlag.
+Smith, J. (2010a). First paper on a topic. Journal of Things, 1(1), 1-10.
+Smith, J. (2010b). Second paper on a topic. Journal of Things, 1(2), 11-20.
+Subramahmian, R. (2015). A very long title that wraps over several lines in the
+text so that the line before it is full and the next one starts with a name. Press.
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L., &
+Polosukhin, I. (2017). Attention is all you need. arXiv:1706.03762

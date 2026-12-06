@@ -1,0 +1,13 @@
+Ein Beitrag
+Wie Łukasz Kaiser (2017) zeigt, und {Subramahmian, p46ff} sowie (Nowak 2018, S. 12 f.).
+Literaturverzeichnis
+Ashish Vaswani, Noam Shazeer, and Niki Parmar. 2017. Attention is all you need. In Proceedings
+of NIPS. 5998-6008. https://doi.org/10.5555/
+3295222.3295349
+Łukasz Kaiser and Ilya Sutskever. 2017. Neural GPUs learn algorithms. In ICLR.
+Piotr Nowak. 2018. Wie man Daten spei-
+chert. Verlag Wien.
+Ravi Subramahmian. 2015. Subra-
+mahmian's book on things. Press.
+Anhang
+Appendix text that is not a reference.

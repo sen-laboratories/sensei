@@ -1,0 +1,22 @@
+Deep Attention for Graphs
+A. Author and B. Writer
+
+I. INTRODUCTION
+Transformers [1] changed sequence modelling. Earlier work used recurrent
+networks [2], [3] and convolutions [4]-[6]. See also [1, p. 46] and [2, Sec. 3.2].
+Numbers like [99] that are not in the list stay out.
+II. METHOD
+We follow [3] closely, with the changes of [5, pp. 45-67].
+REFERENCES
+[1] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez,
+L. Kaiser, and I. Polosukhin, "Attention is all you need," in Proc. NIPS,
+2017, pp. 5998-6008. doi:10.48550/arXiv.1706.03762
+[2] S. Hochreiter and J. Schmidhuber, "Long short-term memory," Neural
+Computation, vol. 9, no. 8, pp. 1735-1780, 1997.
+[3] K. He, X. Zhang, S. Ren, and J. Sun, "Deep residual learning for image
+recognition," in Proc. CVPR, 2016, pp. 770-778.
+[4] Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner, "Gradient-based learning
+applied to document recognition," Proc. IEEE, vol. 86, no. 11, 1998.
+[5] D. P. Kingma and J. Ba, "Adam: A method for stochastic optimization,"
+arXiv:1412.6980, 2014.
+[6] I. Goodfellow, Y. Bengio, and A. Courville, Deep Learning. MIT Press, 2016.

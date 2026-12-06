@@ -152,7 +152,7 @@ On Haiku (needs `mupdf1.28_devel`, `spdlog_devel`, `nlohmann_json`):
 ./build.sh -j4            # bin/SenPaperboy, with the attributes of the plugin
 ../../package.sh paperboy # sen_plugin_paperboy-<version>.hpkg
 ```
-`core/` has the logic that needs no Haiku (DOI scanner, readers of the answers, abstract, names, settings; standard C++ and nlohmann/json), tested on any machine with `tests/run.sh` (set `JSON_INCLUDE` to the folder that has `nlohmann/`). `tests/plugin-client.sh` builds a client that talks to the installed plugin like the server does.
+`core/` has the logic that needs no Haiku (DOI scanner, readers of the answers, abstract, names, settings, the reference list and in-text citations of a paper with their pinpoints (`PaperReferences.h`: numbered and author-year styles, a citation that does not match exactly one entry is left out); standard C++ and nlohmann/json), tested on any machine with `tests/run.sh` (set `JSON_INCLUDE` to the folder that has `nlohmann/`). `tests/plugin-client.sh` builds a client that talks to the installed plugin like the server does.
 
 | File | |
 |---|---|

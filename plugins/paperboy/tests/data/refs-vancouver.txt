@@ -1,0 +1,11 @@
+Cohort study of something
+Methods
+Patients were enrolled as described (1). Earlier trials reported benefit [1,3].
+Outcome definitions follow others [2, 4-5].
+References
+1. Smith J, Jones K, Lee M, Brown T. Effect of treatment on outcomes in a
+randomized trial. N Engl J Med. 2010;363(5):123-30. doi:10.1056/NEJMoa1000001
+2. Müller H, Nowak P. Long-term follow up of patients. Lancet. 2012;379:1-9.
+3. Garcia-Lopez A, et al. A study of metabolism. Nature. 2015;520:100-4.
+4. Wang L. Short report. BMJ. 2016;352:i1.
+5. Ito Y, Tanaka S. Registry data. JAMA. 2018;319:77-80.

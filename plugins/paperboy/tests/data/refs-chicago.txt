@@ -1,0 +1,8 @@
+On impact
+As Garfield (2003) argued, and later work (Hirsch 2005: 16569; Bornmann and Daniel 2009) confirmed.
+Bibliography
+Bornmann, Lutz, and Hans-Dieter Daniel. 2009. "The state of h index research." EMBO Reports 10 (1): 2-6.
+Garfield, Eugene. 2003. "The meaning of the impact factor." International Journal of Clinical and
+Health Psychology 3 (2): 363-69.
+Hirsch, Jorge E. 2005. "An index to quantify an individual's scientific research output." PNAS 102 (46):
+16569-72. https://doi.org/10.1073/pnas.0507655102
