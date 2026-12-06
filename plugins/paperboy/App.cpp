@@ -19,16 +19,20 @@
 #include <Alert.h>
 #include <Entry.h>
 #include <File.h>
+#include <Node.h>
 #include <FindDirectory.h>
 #include <Path.h>
 
 #include <sen/Sen.h>
+#include <sen/SenOntoCore.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
 #include "PaperKeys.h"
 #include "PaperSettings.h"
+#include "PaperStore.h"
+#include "PaperWork.h"
 #include "Paperboy.h"
 
 const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.paperboy";
@@ -157,6 +161,8 @@ App::_PrintUsage(const char* error) const
 		"  --no-unpaywall    do not ask Unpaywall, use the open access data of OpenAlex\n"
 		"  --text            print the text of all pages (a form feed between them), what the reference list is read from\n"
 		"  --thumbnail       write the title page as the thumbnail of the file (replaces one that is there)\n"
+		"  --open            open a cited work like a double click on the citation: a Reference in the file that is its publication, at the page of the cited work\n"
+		"  --page <number>   open: the page of the cited work (a printed page number) when the file has none\n"
 		"  --facts           print what is read from the beginning of the document (the fields, the title, the first page)\n"
 		"  --debug           print the reply\n"
 		"\n"
@@ -171,6 +177,8 @@ App::ArgvReceived(int32 argc, char** argv)
 	fNotify = false;		// a person at the command line reads the output
 	fCommandLine = true;
 	uint32 what = sensei::cmd::kExtract;
+	bool open = false;
+	int32 openPage = 0;
 	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false;
 	std::vector<std::string> files;
 
@@ -196,6 +204,10 @@ App::ArgvReceived(int32 argc, char** argv)
 			rename = true;
 		} else if (strcmp(arg, "--no-rename") == 0) {
 			noRename = true;
+		} else if (strcmp(arg, "--open") == 0) {
+			open = true;
+		} else if (strcmp(arg, "--page") == 0 && i + 1 < argc) {
+			openPage = atoi(argv[++i]);
 		} else if (strcmp(arg, "--facts") == 0) {
 			facts = true;
 		} else if (strcmp(arg, "--text") == 0) {
@@ -251,6 +263,18 @@ App::ArgvReceived(int32 argc, char** argv)
 			fExitCode = 1;
 			continue;
 		}
+		if (open) {
+			bool found = true;
+			const entry_ref target = sensei::RelationTarget(ref, &found);
+			int32 page = openPage;
+			if (!(target == ref))
+				BNode(&ref).ReadAttr(sen::onto::core::attr::kPageStart, B_INT32_TYPE, 0, &page, sizeof(page));
+			if (found)
+				_OpenCited(target, page);
+			else
+				fExitCode = 1;
+			continue;
+		}
 		if (text) {
 			_Service()->PrintText(ref);
 			continue;
@@ -284,18 +308,23 @@ App::RefsReceived(BMessage* message)
 	// B_REFS_RECEIVED is how the server asks for the extraction; a double click on the file of a citation (this plugin is the application of the type) opens the work that is cited
 	entry_ref first;
 	if (message->FindRef("refs", &first) == B_OK) {
-		// an item of a menu is the target with the properties of the relation: it is opened, never enriched
+		// an item of a menu is the target with the properties of the relation (the place in the cited work): it is opened, never enriched
 		if (message->HasMessage(sen::key::kRelationProperties)) {
-			sensei::OpenTarget(first);
+			BMessage properties;
+			message->FindMessage(sen::key::kRelationProperties, &properties);
+			_OpenCited(first, properties.GetInt32(sen::onto::core::attr::kPageStart, 0));
 			Quit();
 			return;
 		}
 		bool found = true;
 		const entry_ref target = sensei::RelationTarget(first, &found);
 		if (!(target == first)) {
-			if (found)
-				sensei::OpenTarget(target);
-			else
+			if (found) {
+				// the file of the relation holds the place as its attributes
+				int32 page = 0;
+				BNode(&first).ReadAttr(sen::onto::core::attr::kPageStart, B_INT32_TYPE, 0, &page, sizeof(page));
+				_OpenCited(target, page);
+			} else
 				std::cerr << first.name << ": nothing to open (the target of the relation is gone)." << std::endl;
 			Quit();
 			return;
@@ -304,6 +333,16 @@ App::RefsReceived(BMessage* message)
 	_ReloadSettings();
 	_Handle(message);
 	Quit();
+}
+
+
+void
+App::_OpenCited(const entry_ref& target, int32 page)
+{
+	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one, or for any other target, as a double click would
+	if (paperboy::store::IsReference(target) && paperboy::work::OpenCited(target, page) == B_OK)
+		return;
+	sensei::OpenTarget(target);
 }
 
 

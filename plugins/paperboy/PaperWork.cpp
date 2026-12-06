@@ -6,20 +6,30 @@
 #include "PaperWork.h"
 
 #include <Messenger.h>
+#include <Roster.h>
+#include <Entry.h>
 #include <Node.h>
+#include <Path.h>
 #include <String.h>
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 
 #include <sen/Sen.h>
 #include <sen/SenMessages.h>
+#include <sen/SenOntoCore.h>
 #include <sen/SenOntoPapers.h>
 #include <spdlog/spdlog.h>
 
 #include "../../common/EntityFile.h"
+#include "../../common/OpenTarget.h"
 #include "PaperDoi.h"
 #include "PaperKeys.h"
 #include "PaperServer.h"
 #include "PaperSources.h"
 #include "PaperStore.h"
+#include "PaperText.h"
 #include "PaperString.h"
 
 namespace paperboy {
@@ -41,7 +51,78 @@ Disambiguator(const Paper& paper)
 	return paper.openAlexId.empty() ? std::string("work") : paper.openAlexId;
 }
 
+/** the viewer of places in documents (it knows how Toji and BePDF are told a page) */
+const char kPlaceNavigator[] = "application/x-vnd.sen-plugin.sen-labs.document-reference-navigator";
+
+/** true for a file that is the preprint of a work: the type says so, or its DOI is the one that arXiv gives */
+bool
+IsPreprint(const entry_ref& file)
+{
+	BNode node(&file);
+	BString type;
+	if (node.ReadAttrString(attr::kType, &type) == B_OK && type == "preprint")
+		return true;
+	std::string doi = store::StoredDoi(node);
+	for (char& letter : doi)
+		letter = static_cast<char>(tolower(static_cast<unsigned char>(letter)));
+	return doi.compare(0, 15, "10.48550/arxiv.") == 0;
+}
+
 }	// namespace
+
+
+int
+PreferredPublication(const std::vector<entry_ref>& publications)
+{
+	int best = publications.empty() ? -1 : 0;
+	for (size_t index = 0; index < publications.size(); index++) {
+		if (!IsPreprint(publications[index])) {
+			best = static_cast<int>(index);
+			break;
+		}
+	}
+	return best;
+}
+
+
+status_t
+OpenCited(const entry_ref& reference, int32 citedPage)
+{
+	BNode node(&reference);
+	if (node.InitCheck() != B_OK)
+		return B_ENTRY_NOT_FOUND;
+	BString arxivId;
+	node.ReadAttrString(attr::kArxivId, &arxivId);
+	const std::vector<entry_ref> publications = store::FindPublications(store::StoredDoi(node), arxivId.String(), reference);
+	const int best = PreferredPublication(publications);
+	if (best < 0)
+		return B_ENTRY_NOT_FOUND;
+	const entry_ref& file = publications[best];
+
+	int page = 0;
+	if (citedPage > 0) {
+		BEntry entry(&file);
+		BPath path;
+		if (entry.GetPath(&path) == B_OK) {
+			char label[16];
+			snprintf(label, sizeof(label), "%d", static_cast<int>(citedPage));
+			page = PageOfLabel(path.Path(), label);
+		}
+	}
+	spdlog::info("opening {} for the citation (page {} of the work, {} of the file)", file.name, static_cast<int>(citedPage), page);
+
+	if (page > 0) {
+		BMessage launch(B_REFS_RECEIVED), properties;
+		launch.AddRef("refs", &file);
+		properties.AddInt32(sen::onto::core::attr::kPageStart, page);
+		launch.AddMessage(sen::key::kRelationProperties, &properties);
+		const status_t started = be_roster->Launch(kPlaceNavigator, &launch);
+		if (started == B_OK || started == B_ALREADY_RUNNING)
+			return B_OK;
+		spdlog::warn("the navigator for places in documents did not start ({}): the file is opened without the place", strerror(started));
+	}
+	return sensei::OpenTarget(file);
+}
 
 
 std::string

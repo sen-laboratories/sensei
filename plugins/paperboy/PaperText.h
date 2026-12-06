@@ -34,3 +34,12 @@ status_t ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts*
  * @return B_OK, B_NOT_ALLOWED for a document that needs a password, B_BAD_DATA for one that cannot be read or has no page
  */
 status_t RenderTitlePage(const std::string& path, int maxSide, std::string* png);
+
+/**
+ * @brief The page of a document that carries a printed page number: how the pinpoint of a citation (`p. 46`) is turned into a page of the file.
+ *
+ * The labels of the pages (PDF page labels: `iv`, `46`) are compared with @p label first; a document without labels (an arXiv preprint) is taken as numbered from 1, so that the number is the page.
+ * @param label the printed page number as text
+ * @return the page, counted from 1; 0 if the document has no such page or cannot be read
+ */
+int PageOfLabel(const std::string& path, const std::string& label);

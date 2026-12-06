@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <Entry.h>
 #include <SupportDefs.h>
@@ -37,6 +38,20 @@ status_t RelatePublication(const entry_ref& file, const entry_ref& reference, co
 
 /** The stage of the version that a paper that was found is, as far as the sources tell: a preprint (arXiv, the type of OpenAlex) is one; else "". */
 std::string VersionStageOf(const Paper& paper);
+
+/**
+ * Opens a cited work at the place that a citation names: the publication of the Reference that is best to read (the version of record or the accepted manuscript before a preprint; among
+ * equals the first that is found) in the viewer, at the page of the cited work (`schema:pageStart` of the citation, a printed page number, turned into a page of the file with its page labels).
+ * The viewer is told by the navigator for places in documents (DocumentReference), so that Toji and BePDF get the place the way each takes it.
+ *
+ * @param reference the Reference (the target of the citation)
+ * @param citedPage the page of the cited work that the citation names, 0 if it names none (the first page is shown then)
+ * @return B_OK, B_ENTRY_NOT_FOUND if no file of the work is known (the caller opens the Reference itself, in Shoji)
+ */
+status_t OpenCited(const entry_ref& reference, int32 citedPage);
+
+/** The best of the publications of a work to read: not a preprint, else the first. @return the index in @p publications, -1 if there are none */
+int PreferredPublication(const std::vector<entry_ref>& publications);
 
 }	// namespace work
 }	// namespace paperboy

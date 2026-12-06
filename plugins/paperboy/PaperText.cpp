@@ -5,6 +5,7 @@
 
 #include "PaperText.h"
 
+#include <cstdlib>
 #include <cstring>
 
 #include <spdlog/spdlog.h>
@@ -270,4 +271,59 @@ RenderTitlePage(const std::string& path, int maxSide, std::string* png)
 	fz_drop_document(ctx, doc);
 	fz_drop_context(ctx);
 	return state == 3 ? B_OK : (state == 2 ? B_NOT_ALLOWED : B_BAD_DATA);
+}
+
+
+int
+PageOfLabel(const std::string& path, const std::string& label)
+{
+	// a printed page that is far into a document is found by the labels, the load of a page is cheap but not free
+	constexpr int kMaxLabelPages = 1500;
+	if (label.empty())
+		return 0;
+
+	fz_context* ctx = fz_new_context(NULL, NULL, 128 * 1024 * 1024);
+	if (ctx == NULL)
+		return 0;
+
+	fz_document* doc = NULL;
+	int found = 0;
+	int count = 0;
+	fz_var(doc);
+	fz_var(found);
+	fz_var(count);
+
+	fz_try(ctx) {
+		fz_register_document_handlers(ctx);
+		doc = fz_open_document(ctx, path.c_str());
+		if (!fz_needs_password(ctx, doc) && !fz_is_document_reflowable(ctx, doc)) {
+			count = fz_count_pages(ctx, doc);
+			const int limit = count < kMaxLabelPages ? count : kMaxLabelPages;
+			for (int index = 0; index < limit && found == 0; index++) {
+				fz_page* page = fz_load_page(ctx, doc, index);
+				char text[64] = "";
+				fz_try(ctx)
+					fz_page_label(ctx, page, text, sizeof(text));
+				fz_always(ctx)
+					fz_drop_page(ctx, page);
+				fz_catch(ctx)
+					fz_rethrow(ctx);
+				if (label == text)
+					found = index + 1;
+			}
+		}
+	}
+	fz_catch(ctx) {
+		spdlog::warn("could not look for page {} in {}: {}", label, path, fz_caught_message(ctx));
+		found = 0;
+	}
+	fz_drop_document(ctx, doc);
+	fz_drop_context(ctx);
+
+	if (found > 0)
+		return found;
+	// no label says it: the file is numbered from 1
+	char* end = NULL;
+	const long number = strtol(label.c_str(), &end, 10);
+	return end != NULL && *end == '\0' && number >= 1 && number <= count ? static_cast<int>(number) : 0;
 }

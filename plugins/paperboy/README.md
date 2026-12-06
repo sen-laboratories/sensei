@@ -144,6 +144,15 @@ The **citations of a Reference** are read from the files that publish it: the se
 
 **Enriching a Reference** (Enrich on the entity, for example one that was made from a citation) looks the work up: by its DOI, else its arXiv id, else (when it has no id) its citation text or title and authors are sent to **Crossref** (`query.bibliographic`). A work counts only if it is the same one: the title is nearly the same (85 %), the year is the same or one off (a preprint and the published paper) and the first author's family name is one of the authors. Two that fit equally well are no answer. The data of the work is then written into the Reference as above. Nothing is changed if no source knows the work for sure; a Reference with no year in it can hardly be matched by Crossref (the same title is often registered more than once).
 
+### Opening a citation
+
+A double click on a citation (or its item in the menu of the relation) opens the cited work where the citation names it:
+
+* The target is a **Reference**: Paperboy looks for the files that publish it (the same DOI or arXiv id, on any volume) and takes the best one to read: one that is not a preprint (its type is not *preprint* and its DOI is not one of arXiv) before a preprint, else the first. The file opens in its viewer at the **page of the cited work** that the citation gives (`schema:pageStart`, a printed page number such as `p. 46`): the page labels of the PDF turn it into a page of the file (`46` is the page that is labelled 46), a file without labels is taken as numbered from 1, and a page that the file does not have opens the file at its start. The viewer is told by the navigator for places in documents (Toji gets the place as a Web Annotation target, BePDF the page number).
+* A Reference **without a file** on this computer, or any other target, opens as a double click on it would: the Reference in Shoji.
+
+On the command line `SenPaperboy --open [--page N] <file>` does the same for a Reference or the file of a citation.
+
 ## Settings
 
 A plugin has no window of its own: the settings are shown by the **Settings window of SEN** (Deskbar menu, *Settings…*, under *Plugins*), which asks the plugin for them and gives it back what you change; the plugin keeps them in `~/config/settings/sen/paperboy.settings`, lines of `key = value` (`#` starts a comment), which you can also edit by hand (comments and unknown lines stay when the window changes a value). The command line and the environment (`SEN_PAPERBOY_EMAIL`) win over the file.
@@ -186,9 +195,10 @@ On Haiku (needs `mupdf1.28_devel`, `spdlog_devel`, `nlohmann_json`):
 |---|---|
 | `App.cpp` | the application: command line, requests of the server, settings |
 | `Paperboy.cpp` | identify, enrich, extract: how the pieces fit |
-| `PaperText.cpp` | text and fields of the first pages (MuPDF) |
+| `PaperText.cpp` | text and fields of the first pages, the title page as a picture, the page that a printed page number is (MuPDF) |
 | `PaperHttp.cpp` | the polite HTTP client |
 | `PaperStore.cpp` | reading and writing attributes, finding cited papers on this computer |
+| `PaperWork.cpp` | the Reference of a paper, the Publication relation, opening a cited work at its place |
 | `core/` | everything else |
 
 ## Differences from the first specification
