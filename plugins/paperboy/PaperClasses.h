@@ -16,7 +16,7 @@
  * @brief The topics and labels of a paper, as classification entities, and the Association relation of the paper to each.
  *
  * The topics of the classification that the paper has (OpenAlex topics, arXiv categories) become Topic entities, the keywords become Label entities. They are classification entities of
- * the default context, as the ones that the user makes in the menu of SEN, so every context sees them. One that exists is found again (the name is compared as letters, `Deep Learning` is
+ * the **current** context (a context is a namespace: the same topic can mean something else in another one, and the default context stays free of them). One that exists in it is found again (the name is compared as letters, `Deep Learning` is
  * `deep learning`) and not made twice; nothing is written into it. The paper is associated with each: the file and, if there is one, the Reference of the work (as for the authors, a
  * publication of the work is classified as the work is).
  */
@@ -48,6 +48,7 @@ private:
 	status_t	_FindOrCreate(const char* type, const std::string& name, entry_ref* found, bool* created);
 	status_t	_Associate(const entry_ref& source, const entry_ref& classification);
 
+	std::string	fContext;		///< the current context, where the entities are found and made
 	Known		fTopics;
 	Known		fLabels;
 	int32		fTopicsMade = 0;

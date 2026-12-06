@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include <sen/SenContexts.h>
 #include <sen/SenMessages.h>
 #include <sen/SenMimeTypes.h>
 #include <sen/SenOntoCore.h>
@@ -47,6 +48,9 @@ ClassificationMaker::ClassificationMaker()
 {
 	fTopics.type = sen::onto::core::mime::kTopic;
 	fLabels.type = sen::onto::core::mime::kLabel;
+	// the current context: a classification entity belongs to the context that it is made in (the default one is no place for them)
+	std::vector<std::string> names;
+	sen::contexts::List(&names, &fContext);
 }
 
 
@@ -111,6 +115,7 @@ ClassificationMaker::_FindOrCreate(const char* type, const std::string& term, en
 		known->loaded = true;
 		BMessage find(sen::cmd::kClassificationFind), answer;
 		find.AddString(sen::key::kType, type);
+		find.AddString(sen::key::kContext, fContext.c_str());
 		if (AskServer(server, &find, &answer) == B_OK && answer.GetInt32(sen::key::kResult, B_OK) == B_OK) {
 			entry_ref ref;
 			for (int32 index = 0; answer.FindRef("refs", index, &ref) == B_OK; index++)
@@ -126,6 +131,7 @@ ClassificationMaker::_FindOrCreate(const char* type, const std::string& term, en
 
 	BMessage add(sen::cmd::kClassificationAdd), answer;
 	add.AddString(sen::key::kType, type);
+	add.AddString(sen::key::kContext, fContext.c_str());
 	add.AddString(sen::key::kName, name.c_str());
 	status_t result = AskServer(server, &add, &answer);
 	if (result != B_OK)
