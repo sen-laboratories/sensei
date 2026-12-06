@@ -4,6 +4,7 @@
  */
 
 #include "PaperSources.h"
+#include "PaperTerms.h"
 
 #include <algorithm>
 #include <cctype>
@@ -232,9 +233,9 @@ ParseArxivFeed(const std::string& xml, std::vector<Paper>* papers)
 		}
 
 		for (size_t at = FindOpen(entry, "category", 0); at != std::string::npos; at = FindOpen(entry, "category", at + 1)) {
-			const std::string term = Attribute(entry, at, "term");
-			if (!term.empty() && std::find(paper.keywords.begin(), paper.keywords.end(), term) == paper.keywords.end())
-				paper.keywords.push_back(term);
+			const std::string name = ArxivCategoryName(Attribute(entry, at, "term"));
+			if (!name.empty() && std::find(paper.topics.begin(), paper.topics.end(), name) == paper.topics.end())
+				paper.topics.push_back(name);
 		}
 
 		// the preprint is free to read: that is what arXiv is

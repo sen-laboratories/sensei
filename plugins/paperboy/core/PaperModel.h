@@ -67,7 +67,8 @@ struct Paper {
 	std::string publisher;
 	std::string venue;							///< journal, conference or repository
 	std::string abstract;
-	std::vector<std::string> keywords;
+	std::vector<std::string> topics;			///< the classification of the work: the topics of OpenAlex, the categories of arXiv (by name)
+	std::vector<std::string> keywords;			///< free words: the keywords that OpenAlex extracts (else its concepts)
 	std::vector<Author> authors;
 
 	bool isOa = false;

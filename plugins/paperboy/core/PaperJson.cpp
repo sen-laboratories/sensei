@@ -104,7 +104,17 @@ UnpaywallLocation(const json& loc, bool best)
 void
 ParseKeywords(const json& work, Paper* paper)
 {
-	// "keywords" replaces the concepts (deprecated), which stay as the fallback; the topics are the last one
+	// the topics are the classification of OpenAlex (the best first, three at most)
+	const json& topics = Child(work, "topics");
+	if (topics.is_array()) {
+		for (const json& entry : topics) {
+			std::string name = Str(entry, "display_name");
+			if (!name.empty() && paper->topics.size() < 3)
+				paper->topics.push_back(name);
+		}
+	}
+
+	// "keywords" replaces the concepts (deprecated), which stay as the fallback
 	for (const char* field : { "keywords", "concepts" }) {
 		const json& list = Child(work, field);
 		if (!list.is_array())
@@ -116,14 +126,6 @@ ParseKeywords(const json& work, Paper* paper)
 		}
 		if (!paper->keywords.empty())
 			return;
-	}
-	const json& topics = Child(work, "topics");
-	if (topics.is_array()) {
-		for (const json& entry : topics) {
-			std::string name = Str(entry, "display_name");
-			if (!name.empty() && paper->keywords.size() < 3)
-				paper->keywords.push_back(name);
-		}
 	}
 }
 

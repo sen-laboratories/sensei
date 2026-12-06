@@ -62,6 +62,15 @@ bool FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* fou
 bool FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_ref& near, entry_ref* found);
 
 /**
+ * @brief The file on this computer that is a cited work that has no id in the list: found by its title (the same words, any case), when the year is the same or one off (a preprint and its
+ * paper) and the first author's family name is one of the authors of the file (if the file has any). A Reference is taken before a file; two different works that fit equally are no answer
+ * (nothing is guessed). Not the paper itself, not what is in the Trash.
+ * @param firstFamily the family name of the first author of the entry, "" if it has none
+ * @param year the year of the entry, 0 if it has none
+ */
+bool FindLocalWorkByTitle(const std::string& title, const std::string& firstFamily, int year, const entry_ref& near, entry_ref* found);
+
+/**
  * @brief The Reference (the entity of the work) that has the DOI, the arXiv id or the OpenAlex id, searched in this order, on the volume of @p near first, then on all. Not what is in the Trash.
  */
 bool FindReference(const std::string& doi, const std::string& arxivId, const std::string& openAlexId, const entry_ref& near, entry_ref* found);

@@ -27,6 +27,7 @@
 #include "PaperSettings.h"
 #include "PaperSources.h"
 #include "PaperString.h"
+#include "PaperTerms.h"
 #include "PaperTitle.h"
 
 using namespace paperboy;
@@ -185,6 +186,14 @@ TestJson()
 	}
 	CHECK(!nature.keywords.empty());
 	CHECK_EQ(nature.keywords.empty() ? "" : nature.keywords[0], "deep learning");
+	CHECK(nature.topics.size() <= 3);
+	{
+		// keywords and topics are kept apart: each is once in the subject, the topics first
+		const std::vector<std::string> subject = SubjectTerms(nature);
+		CHECK(subject.size() >= nature.keywords.size());
+		if (!nature.topics.empty())
+			CHECK_EQ(subject.front(), nature.topics.front());
+	}
 	CHECK(nature.citedByCount > 1000);
 	CHECK(nature.referencedWorks.size() == 5);
 	CHECK(nature.referencedWorks.empty() || nature.referencedWorks[0].rfind("W", 0) == 0);
@@ -342,6 +351,17 @@ TestSettings()
 	ParseSettings("thumbnail = no\n", &settings);
 	CHECK(!settings.thumbnail);
 	CHECK(ValidateSetting("thumbnail", "yes") && !ValidateSetting("thumbnail", "maybe"));
+	// cited works without an id are found by their title: on by default
+	CHECK(settings.titleMatch);
+	ParseSettings("title_match = no\n", &settings);
+	CHECK(!settings.titleMatch);
+	CHECK(ValidateSetting("title_match", "no") && !ValidateSetting("title_match", "sometimes"));
+
+	// topics and labels from the classification and the keywords: on by default
+	CHECK(settings.topics);
+	ParseSettings("topics = no\n", &settings);
+	CHECK(!settings.topics);
+	CHECK(ValidateSetting("topics", "yes") && !ValidateSetting("topics", "some"));
 
 	// the authors: all of them (the first ten) by default
 	CHECK_EQ(settings.authors, "all");
@@ -464,8 +484,10 @@ TestSources()
 		CHECK_EQ(paper.authors.front().name, "Ashish Vaswani");
 		CHECK(paper.abstract.find("The dominant sequence transduction models") == 0);
 		CHECK(paper.abstract.find('\n') == std::string::npos);
-		CHECK(paper.keywords.size() == 2);
-		CHECK_EQ(paper.keywords.front(), "cs.CL");
+		// (the categories are the classification: topics, by their names)
+		CHECK(paper.keywords.empty());
+		CHECK(paper.topics.size() == 2);
+		CHECK_EQ(paper.topics.front(), "Computation and Language");
 		CHECK(paper.isOa);
 		CHECK_EQ(paper.oaStatus, "green");
 		CHECK(paper.locations.size() == 1);
@@ -625,6 +647,37 @@ TestPeople()
 	CHECK_EQ(person.photoCredit, "Maryse Boyce");
 	CHECK(person.photoPage.find("commons.wikimedia.org/wiki/File:") != std::string::npos);
 	CHECK(!ParseCommonsImage("{\"query\":{\"pages\":{\"-1\":{\"title\":\"File:Nope.jpg\",\"missing\":\"\"}}}}", &person));
+}
+
+
+static void
+TestTerms()
+{
+	// arXiv categories by name; one that is not known keeps its code
+	CHECK_EQ(ArxivCategoryName("cs.CL"), "Computation and Language");
+	CHECK_EQ(ArxivCategoryName("stat.ML"), "Statistics: Machine Learning");
+	CHECK_EQ(ArxivCategoryName("cs.ZZ"), "cs.ZZ");
+
+	// no blanks, none twice (as letters), the limit counts what is kept
+	const std::vector<std::string> clean = CleanTerms({"  Deep   Learning ", "", "deep learning", "Neural networks", "Graphs"}, 2);
+	CHECK(clean.size() == 2);
+	if (clean.size() == 2) {
+		CHECK_EQ(clean[0], "Deep Learning");
+		CHECK_EQ(clean[1], "Neural networks");
+	}
+	CHECK(CleanTerms({"a", "b"}, 0).empty());
+
+	// the subject: topics first, a keyword that is a topic is once
+	Paper paper;
+	paper.topics = {"Machine Learning", "Computation and Language"};
+	paper.keywords = {"machine learning", "attention", "Transformers"};
+	const std::vector<std::string> subject = SubjectTerms(paper);
+	CHECK(subject.size() == 4);
+	if (subject.size() == 4) {
+		CHECK_EQ(subject[0], "Machine Learning");
+		CHECK_EQ(subject[2], "attention");
+	}
+	CHECK(SubjectTerms(Paper()).empty());
 }
 
 
@@ -1204,6 +1257,58 @@ TestReferencesAsPdfsGiveThem()
 		CHECK(entries[2].year == 0 && entries[2].authors.size() == 2);			// (10 September 2026 is the day it was read)
 	}
 
+	// the list of an ACL paper as MuPDF reads it (BERT, arXiv 1810.04805): names given name first, the year at the end of a line or alone on one, one name to a line, the pages
+	// split after the dash ("1914–" and "1925.") - none of these years is a page, and every entry is its own
+	const std::string acl =
+		"Alan Akbik, Duncan Blythe, and Roland Vollgraf.\n2018. Contextual string embeddings for sequence\nlabeling. In Proceedings of the 27th International\nConference on Computational Linguistics, pages\n1638\xE2\x80\x93" "1649.\n"
+		"Luisa Bentivogli,\nBernardo Magnini,\nIdo Dagan,\nHoa Trang Dang, and Danilo Giampiccolo. 2009.\nThe fifth PASCAL recognizing textual entailment\nchallenge. In TAC. NIST.\n"
+		"Daniel Cer, Mona Diab, Eneko Agirre, Inigo Lopez-\nGazpio, and Lucia Specia. 2017.\nSemeval-2017\ntask 1: Semantic textual similarity. In Proceedings\nof the 11th International Workshop, pages 1\xE2\x80\x93" "14, Vancou-\nver, Canada.\n"
+		"Z. Chen, H. Zhang, X. Zhang, and L. Zhao. 2018.\nQuora question pairs.\n"
+		"Christopher Clark and Matt Gardner. 2018.\nSimple\nand effective multi-paragraph reading comprehen-\nsion. In ACL.\n"
+		"Kevin Clark, Minh-Thang Luong, Christopher D Man-\nning, and Quoc Le. 2018.\nSemi-supervised se-\nquence modeling with cross-view training. In Pro-\nceedings of the 2018 Conference, pages 1914\xE2\x80\x93\n1925.\n";
+	auto aclEntries = paperboy::ParseReferenceList(acl, &numbered);
+	CHECK(!numbered && aclEntries.size() == 6);
+	if (aclEntries.size() == 6) {
+		const int years[] = {2018, 2009, 2017, 2018, 2018, 2018};
+		const char* const families[] = {"Akbik", "Bentivogli", "Cer", "Chen", "Clark", "Clark"};
+		for (size_t i = 0; i < 6; i++) {
+			CHECK(aclEntries[i].year == years[i]);
+			CHECK(!aclEntries[i].authors.empty() && aclEntries[i].authors[0] == families[i]);
+		}
+		CHECK(aclEntries[0].authors.size() == 3 && aclEntries[1].authors.size() == 5);
+	}
+
+	// the alpha style of GPT-3 (arXiv 2005.14165): "[ADG+16] Names. Title. ..." and the labels in the text, alone and in a group, with a pinpoint
+	{
+		const std::string labelled =
+			"[ADG+16] Marcin Andrychowicz, Misha Denil, Sergio Gomez, Matthew W Hoffman, David Pfau, Tom Schaul,\n\nBrendan Shillingford, and Nando De Freitas. Learning to learn by gradient descent by gradient descent.\nIn Advances in neural information processing systems, pages 3981\xE2\x80\x93" "3989, 2016.\n"
+			"[AI19] WeChat AI. Tr-mt (ensemble), December 2019.\n"
+			"[BBDIW20] Su Lin Blodgett, Solon Barocas, Hal Daum\xC2\xB4" "e III, and Hanna Wallach. Language (technology) is power:\nA critical survey of bias in nlp. arXiv preprint arXiv:2005.14050, 2020.\n"
+			"[BCFL13] Jonathan Berant, Andrew Chou, Roy Frostig, and Percy Liang. Semantic parsing on freebase from\nquestion-answer pairs. In Proceedings of EMNLP, pages 1533\xE2\x80\x93" "1544, 2013.\n";
+		auto labelledEntries = paperboy::ParseReferenceList(labelled, &numbered);
+		CHECK(!numbered && labelledEntries.size() == 4);
+		if (labelledEntries.size() == 4) {
+			CHECK_EQ(labelledEntries[0].label, "ADG+16");
+			CHECK(labelledEntries[0].year == 2016 && labelledEntries[0].authors[0] == "Andrychowicz");
+			CHECK(labelledEntries[0].title == "Learning to learn by gradient descent by gradient descent");
+			CHECK(labelledEntries[1].year == 2019 && labelledEntries[1].title == "Tr-mt (ensemble)");
+			CHECK(labelledEntries[2].arxivId == "2005.14050" && labelledEntries[3].year == 2013);
+		}
+		std::vector<std::string> pages = {
+			"We follow earlier work [ADG+16] and others [BCFL13, p. 5; AI19]. A bracket [that is no label] and [12] stay out.\n",
+			"Introduction ends.\n\fReferences\n" + labelled};
+		// (the list is on the page of its heading: split the pages as the extractor gets them)
+		pages[1] = "References\n" + labelled;
+		paperboy::ParsedReferences parsedLabels = paperboy::ParseReferences(pages);
+		CHECK(!parsedLabels.numbered && parsedLabels.entries.size() == 4);
+		CHECK(parsedLabels.citations.size() == 3);
+		if (parsedLabels.citations.size() == 3) {
+			CHECK_EQ(parsedLabels.citations[0].marker, "[ADG+16]");
+			CHECK(parsedLabels.citations[1].entry == 3 && parsedLabels.citations[1].pinpoint.pageStart == 5);
+			CHECK_EQ(parsedLabels.citations[2].marker, "[AI19]");
+		}
+	}
+
 	// "Jeff Z. HaoChen, Colin Wei, and Tengyu Ma. Title." has names with an initial that is no Vancouver block
 	auto jeff = paperboy::ParseReferenceEntry("Jeff Z. HaoChen, Colin Wei, Adrien Gaidon, and Tengyu Ma. Provable guarantees for self-supervised deep learning with spectral contrastive loss. In NeurIPS, 2021.");
 	CHECK(jeff.authors.size() == 4 && jeff.authors[0] == "HaoChen" && jeff.year == 2021 && jeff.title.rfind("Provable guarantees", 0) == 0);
@@ -1230,6 +1335,7 @@ main(int argc, char** argv)
 	TestNames();
 	TestSettings();
 	TestSettingsForm();
+	TestTerms();
 	TestTitleAndApi();
 	TestChoice();
 	TestSources();

@@ -74,13 +74,16 @@ AddWork(BMessage* item, const ReferenceEntry& entry)
 
 
 int32
-AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* reply)
+AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* reply, bool byTitle)
 {
 	store::EnsureIndex(file);
 	int32 local = 0;
 	for (const CitedWork& work : works) {
 		entry_ref target;
-		const bool isLocal = store::FindLocalWork(work.entry.doi, work.entry.arxivId, file, &target);
+		bool isLocal = store::FindLocalWork(work.entry.doi, work.entry.arxivId, file, &target);
+		// an entry without an id (the list of an ACL paper has none) is found by what it says of the work
+		if (byTitle && !isLocal && work.entry.doi.empty() && work.entry.arxivId.empty() && !work.entry.title.empty())
+			isLocal = store::FindLocalWorkByTitle(work.entry.title, work.entry.authors.empty() ? "" : work.entry.authors.front(), work.entry.year, file, &target);
 		if (isLocal)
 			local++;
 		bool first = true;
@@ -103,7 +106,7 @@ AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* r
 
 
 status_t
-Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
+Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, bool byTitle)
 {
 	BMessage libraries;
 	request.FindMessage(sensei::key::kLibraries, &libraries);
@@ -133,7 +136,10 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
 
 		// the work may be a file by now (the paper was added after the list was read)
 		entry_ref entity;
-		if (store::FindLocalWork(fields.doi, fields.arxivId, file, &entity)) {
+		bool known = store::FindLocalWork(fields.doi, fields.arxivId, file, &entity);
+		if (byTitle && !known && fields.doi.empty() && fields.arxivId.empty() && !fields.title.empty())
+			known = store::FindLocalWorkByTitle(fields.title, fields.authors.empty() ? "" : fields.authors.front(), fields.year, file, &entity);
+		if (known) {
 			found++;
 		} else {
 			const std::string label = item.GetString(sensei::key::kName, "");

@@ -39,7 +39,7 @@ std::string SemanticScholarSearchUrl(const std::string& title);
 std::string DblpSearchUrl(const std::string& title);
 
 /**
- * @brief The entries of an Atom feed of the arXiv API: title, authors, abstract, date, categories (keywords), the DOI (that of the journal if the authors gave
+ * @brief The entries of an Atom feed of the arXiv API: title, authors, abstract, date, categories (topics, by name), the DOI (that of the journal if the authors gave
  * one, else the one that DataCite registers for the preprint), the journal reference, and the PDF as the open access location.
  * @return false if the body is not a feed of the arXiv API
  */

@@ -58,8 +58,12 @@ struct Settings {
 	bool reference = true;
 	/** the citations of a paper get the intents and the influence that Semantic Scholar says of them (one request when the citations are worked out; no key needed) */
 	bool intents = true;
+	/** a cited work that gives no DOI or arXiv id is looked for among the files on this computer by its title, year and first author */
+	bool titleMatch = true;
 	/** the title page of the document becomes its thumbnail (`Media:Thumbnail`), which the file manager shows in its icon views; a thumbnail that is already there stays */
 	bool thumbnail = true;
+	/** the topics of the classification that a paper has (OpenAlex topics, arXiv categories) and its keywords become Topic and Label entities, and the paper (and its Reference) is associated with them; the most of each is `maxAuthors` */
+	bool topics = true;
 	/** the pages (of the beginning) that are searched for a DOI */
 	int maxPages = 3;
 	/** extraction: report only the citations whose paper is on this computer */

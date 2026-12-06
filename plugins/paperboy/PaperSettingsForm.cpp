@@ -53,7 +53,9 @@ const Field kFields[] = {
 	{"authors", kText, "Authors become people", "The authors of an enriched paper are made files next to it, with the Authorship relation."},
 	{"affiliations", kBool, "Institutions of the authors", "The institutions that the paper and ORCID name for an author become institution files, and the person is affiliated with them (only those with a ROR id)."},
 	{"reference", kBool, "Make the Reference of a paper", "The work that the file is a publication of (an entity in the Library); the institutions of the paper are related to it."},
+	{"topics", kBool, "Topics and labels", "The classification of a paper (topics, categories) becomes Topic entities, its keywords Label entities; the paper and its Reference are associated with them."},
 	{"intents", kBool, "Why a paper cites a work (Semantic Scholar)", "The citations get the intents (background, method, result) and whether Semantic Scholar counts them as influential."},
+	{"title_match", kBool, "Find cited works by their title", "A cited work without a DOI or arXiv id is the file on this computer with the same title, a year that is the same or one off, and the same first author."},
 	{"thumbnail", kBool, "The title page as the thumbnail", "Shown in the icon views of the file manager; a thumbnail that the file has stays."},
 	{"max_pages", kNumber, "Pages to search for a DOI", "Of the beginning of the document."},
 	{"local_only", kBool, "Extraction: only cited papers that are on this computer", ""},
@@ -112,7 +114,9 @@ ToMessage(const Settings& s, BMessage* message)
 	message->AddString("authors", s.authors.c_str());
 	message->AddBool("affiliations", s.affiliations);
 	message->AddBool("reference", s.reference);
+	message->AddBool("topics", s.topics);
 	message->AddBool("intents", s.intents);
+	message->AddBool("title_match", s.titleMatch);
 	message->AddBool("thumbnail", s.thumbnail);
 	message->AddInt32("max_pages", s.maxPages);
 	message->AddBool("local_only", s.localOnly);

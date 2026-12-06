@@ -23,15 +23,16 @@ namespace citation {
  * @brief Adds the items of the works to @p reply (sensei::key::kTargets): one for each place that cites a work, with the properties of the place (marker, page, pinpoint). A work that is a
  * file already has its target ref; any other has its key, its name, and (in its first item) what the list says of it, which a Reference is made from.
  * @param file the citing paper (it is not its own target)
+ * @param byTitle a work with no DOI and no arXiv id is looked for by its title (setting title_match)
  * @return how many works are files on this computer
  */
-int32 AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* reply);
+int32 AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* reply, bool byTitle = true);
 
 /**
  * @brief Makes the References of the items (sensei::key::kItems of @p request), in the Library folder that the server gives (sensei::key::kLibraries), else next to the paper. A work that has a
  * file by now is not made again. @p reply gets sensei::key::kTargets: the entity and the key of each item.
  */
-status_t Materialise(const entry_ref& file, const BMessage& request, BMessage* reply);
+status_t Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, bool byTitle = true);
 
 }	// namespace citation
 }	// namespace paperboy

@@ -167,7 +167,7 @@ App::_PrintUsage(const char* error) const
 		"  --debug           print the reply\n"
 		"\n"
 		"Settings: ~/config/settings/" << kSettingsFile << " (key = value lines: email, unpaywall, rename, rename_pattern,\n"
-		"overwrite, title_search, choose, reference, intents, thumbnail, max_pages, local_only).\n";
+		"overwrite, title_search, choose, reference, intents, title_match, topics, thumbnail, max_pages, local_only).\n";
 }
 
 

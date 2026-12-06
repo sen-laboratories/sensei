@@ -30,6 +30,7 @@ struct Pinpoint {
 /** @brief One entry of the reference list. */
 struct ReferenceEntry {
 	int number = 0;								///< its number in a numbered list ([12] or 12.), else 0
+	std::string label;							///< its label in a list of labels ([ADG+16], the alpha style), without the brackets, else ""
 	std::string raw;							///< the entry as one line: the text that Crossref `query.bibliographic` takes
 	std::string doi;							///< bare, lower case
 	std::string arxivId;						///< without the version

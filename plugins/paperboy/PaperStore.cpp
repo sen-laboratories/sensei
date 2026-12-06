@@ -5,6 +5,7 @@
 
 #include "PaperStore.h"
 
+#include <cstdlib>
 #include <ctime>
 #include <cstring>
 #include <utility>
@@ -29,6 +30,8 @@
 #include "PaperDate.h"
 #include "PaperDoi.h"
 #include "PaperKeys.h"
+#include "PaperReferences.h"
+#include "PaperTerms.h"
 
 namespace paperboy {
 namespace store {
@@ -265,7 +268,7 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 	PutString(node, attr::kPublisher, paper.publisher, overwrite);
 	PutString(node, attr::kIsPartOf, paper.venue, overwrite);
 	PutString(node, attr::kDescription, paper.abstract, overwrite);
-	PutString(node, attr::kSubject, Join(paper.keywords), overwrite);
+	PutString(node, attr::kSubject, Join(SubjectTerms(paper)), overwrite);
 
 	std::vector<std::string> names;
 	for (const Author& author : paper.authors)
@@ -351,7 +354,7 @@ EnsureIndex(const entry_ref& file)
 {
 	dev_t device = file.device;
 	// (the queries for a work that is on this computer: a query needs the index of its first attribute)
-	for (const char* name : {attr::kIdentifier, attr::kArxivId, attr::kOpenAlexWork}) {
+	for (const char* name : {attr::kIdentifier, attr::kArxivId, attr::kOpenAlexWork, attr::kTitle}) {
 		index_info info;
 		if (fs_stat_index(device, name, &info) == 0)
 			continue;
@@ -405,7 +408,18 @@ FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_re
 			volumes.push_back(volume);
 	}
 
-	const std::pair<const char*, const std::string*> keys[] = {{attr::kIdentifier, &doi}, {attr::kArxivId, &arxivId}};
+	// an arXiv paper has the DOI that arXiv gives it (10.48550/arxiv.1810.04805), and a list that names the preprint by its arXiv id means that file
+	static const std::string kArxivDoiPrefix = "10.48550/arxiv.";
+	const std::string arxivDoi = arxivId.empty() ? std::string() : kArxivDoiPrefix + arxivId;
+	std::string doiArxivId;
+	if (doi.size() > kArxivDoiPrefix.size()) {
+		std::string lower = doi;
+		for (char& letter : lower)
+			letter = static_cast<char>(tolower(static_cast<unsigned char>(letter)));
+		if (lower.compare(0, kArxivDoiPrefix.size(), kArxivDoiPrefix) == 0)
+			doiArxivId = doi.substr(kArxivDoiPrefix.size());
+	}
+	const std::pair<const char*, const std::string*> keys[] = {{attr::kIdentifier, &doi}, {attr::kArxivId, &arxivId}, {attr::kIdentifier, &arxivDoi}, {attr::kArxivId, &doiArxivId}};
 	for (const auto& key : keys) {
 		std::vector<entry_ref> hits;
 		for (const BVolume& each : volumes) {
@@ -422,9 +436,134 @@ FindLocalWork(const std::string& doi, const std::string& arxivId, const entry_re
 				break;
 			}
 		}
+		// a file of the work: its Reference is the target, if the work has one (found by the ids that the file has, which the list may not give)
+		if (!IsReference(*found)) {
+			BNode node(found);
+			BString fileArxiv;
+			node.ReadAttrString(attr::kArxivId, &fileArxiv);
+			BString fileOpenAlex;
+			node.ReadAttrString(attr::kOpenAlexWork, &fileOpenAlex);
+			entry_ref reference;
+			if (FindReference(StoredDoi(node), fileArxiv.String(), fileOpenAlex.String(), near, &reference))
+				*found = reference;
+		}
 		return true;
 	}
 	return false;
+}
+
+
+namespace {
+
+/** the letters and digits of a title in lower case without accents: what two spellings of one title have in common */
+std::string
+TitleKey(const std::string& title)
+{
+	std::string key;
+	for (char letter : FoldName(title)) {
+		if (isalnum(static_cast<unsigned char>(letter)))
+			key += static_cast<char>(tolower(static_cast<unsigned char>(letter)));
+	}
+	return key;
+}
+
+/** a pattern for a query that finds a title in any case: every letter is a set of both ("[aA]"), what a pattern means is escaped */
+std::string
+AnyCasePattern(const std::string& title)
+{
+	std::string pattern;
+	for (char letter : title) {
+		const unsigned char byte = static_cast<unsigned char>(letter);
+		if (isalpha(byte) && byte < 0x80) {
+			pattern += '[';
+			pattern += static_cast<char>(tolower(byte));
+			pattern += static_cast<char>(toupper(byte));
+			pattern += ']';
+		} else if (letter == '*' || letter == '?' || letter == '[' || letter == ']' || letter == '\\' || letter == '"') {
+			pattern += '?';		// (any character: the work is checked by its key afterwards)
+		} else {
+			pattern += letter;
+		}
+	}
+	return pattern;
+}
+
+}	// namespace
+
+
+bool
+FindLocalWorkByTitle(const std::string& title, const std::string& firstFamily, int year, const entry_ref& near, entry_ref* found)
+{
+	const std::string wanted = TitleKey(title);
+	if (wanted.size() < 12)
+		return false;		// (a short title is any number of works)
+	const std::string family = firstFamily.empty() ? std::string() : TitleKey(firstFamily);
+
+	std::vector<BVolume> volumes;
+	BVolume own(near.device);
+	if (own.InitCheck() == B_OK)
+		volumes.push_back(own);
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (volume.Device() != near.device)
+			volumes.push_back(volume);
+	}
+
+	std::vector<entry_ref> fits;
+	const std::string pattern = AnyCasePattern(title);
+	for (const BVolume& each : volumes) {
+		if (!each.KnowsQuery() || !each.KnowsAttr())
+			continue;
+		BString predicate;
+		predicate << attr::kTitle << "==\"" << pattern.c_str() << "\"";
+		BQuery query;
+		if (query.SetVolume(&each) != B_OK || query.SetPredicate(predicate.String()) != B_OK || query.Fetch() != B_OK)
+			continue;
+		entry_ref hit;
+		while (query.GetNextRef(&hit) == B_OK) {
+			if (hit.device == near.device && hit.directory == near.directory && BString(hit.name) == near.name)
+				continue;
+			if (sen::trash::IsInTrash(hit) || sen::views::IsInRelationViews(hit))
+				continue;
+			BNode node(&hit);
+			BString value;
+			if (node.ReadAttrString(attr::kTitle, &value) != B_OK || TitleKey(value.String()) != wanted)
+				continue;
+			// the year: the same or one off (the preprint and the paper); a file without a date does not contradict
+			time_t date = 0;
+			if (year > 0 && node.ReadAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) == sizeof(date)) {
+				struct tm parts;
+				gmtime_r(&date, &parts);
+				if (abs(parts.tm_year + 1900 - year) > 1)
+					continue;
+			}
+			// the first author: one of the authors of the file, when the file names any
+			if (!family.empty() && node.ReadAttrString(attr::kCreator, &value) == B_OK && !value.IsEmpty()
+					&& TitleKey(value.String()).find(family) == std::string::npos)
+				continue;
+			fits.push_back(hit);
+		}
+	}
+	if (fits.empty())
+		return false;
+
+	// a Reference before a file; works that are different (not the same Reference and its publications) are no answer
+	std::vector<entry_ref> references;
+	for (const entry_ref& hit : fits) {
+		if (IsReference(hit))
+			references.push_back(hit);
+	}
+	if (references.size() > 1)
+		return false;
+	if (references.size() == 1) {
+		*found = references.front();
+		return true;
+	}
+	if (fits.size() > 1)
+		return false;
+	*found = fits.front();
+	return true;
 }
 
 

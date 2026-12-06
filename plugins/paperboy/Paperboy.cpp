@@ -32,6 +32,7 @@
 #include "PaperApi.h"
 #include "PaperAuthors.h"
 #include "PaperChoice.h"
+#include "PaperClasses.h"
 #include "PaperCitationItems.h"
 #include "PaperDoi.h"
 #include "PaperIntents.h"
@@ -771,6 +772,15 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		institutions = maker.InstitutionsMade();
 	}
 
+	// the topics and keywords are Topic and Label entities that the paper (and the work) is associated with
+	int32 topics = 0, labels = 0;
+	if (fSettings.topics && (!paper.topics.empty() || !paper.keywords.empty()) && sen::plugins::ExtractEntitiesIntoFiles()) {
+		ClassificationMaker classes;
+		classes.Make(*file, paper, hasReference ? &reference : NULL, fSettings.maxAuthors);
+		topics = classes.TopicsMade();
+		labels = classes.LabelsMade();
+	}
+
 	reply->AddString(sensei::key::kSemanticType, kSemanticType);
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
@@ -787,6 +797,8 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		+ (hasReference ? std::string(madeReference ? ", Reference made" : ", Reference found") : std::string())
 		+ (authors > 0 ? ", " + std::to_string(authors) + (authors == 1 ? " author" : " authors") : "")
 		+ (institutions > 0 ? " and " + std::to_string(institutions) + (institutions == 1 ? " new institution" : " new institutions") : "")
+		+ (topics > 0 ? ", " + std::to_string(topics) + (topics == 1 ? " new topic" : " new topics") : "")
+		+ (labels > 0 ? ", " + std::to_string(labels) + (labels == 1 ? " new label" : " new labels") : "")
 		+ (renamed ? "; the file is named after the title." : ".");
 	spdlog::info("{}: {} ({})", file->name, fSummary, doiSource);
 	return B_OK;
@@ -1032,7 +1044,7 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 	}
 
 	const size_t withFacts = _AddCitationFacts(file, facts, &works);
-	const int32 local = citation::AddItems(file, works, reply);
+	const int32 local = citation::AddItems(file, works, reply, fSettings.titleMatch);
 	spdlog::info("{} cites {} works ({}), {} on this computer, {} with intents", file.name, works.size(), from, local, withFacts);
 	fSummary = std::to_string(works.size()) + " cited works from " + from + ", " + std::to_string(local) + " on this computer"
 		+ (withFacts > 0 ? ", " + std::to_string(withFacts) + " with intents from Semantic Scholar." : ".");
@@ -1043,7 +1055,7 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 status_t
 Paperboy::Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
 {
-	return citation::Materialise(file, request, reply);
+	return citation::Materialise(file, request, reply, fSettings.titleMatch);
 }
 
 

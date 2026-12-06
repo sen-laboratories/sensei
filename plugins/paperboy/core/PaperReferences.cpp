@@ -701,6 +701,15 @@ YearAtPosition(const std::string& text, size_t at, YearAt* found)
 	int year = std::atoi(text.substr(at, 4).c_str());
 	if (year < 1500 || year > 2099)
 		return false;
+	// an end of a range of pages ("pages 1638–1649") is no year
+	// (a line may end after the dash: "pages 1914–" and "1925.")
+	size_t before = at;
+	while (before > 0 && text[before - 1] == ' ')
+		before--;
+	if (before >= 3 && (StartsWith(text, "\xE2\x80\x93", before - 3) || StartsWith(text, "\xE2\x80\x94", before - 3)))
+		return false;
+	if (StartsWith(text, "\xE2\x80\x93", at + 4) || StartsWith(text, "\xE2\x80\x94", at + 4))
+		return false;
 	size_t end = at + 4;
 	if (end < text.size() && IsDigit(text[end]))
 		return false;
@@ -1185,6 +1194,34 @@ NumberedMarkers(const std::vector<std::string>& lines, bool bracket)
 	return markers;
 }
 
+/** the label of a list in the alpha style at the start of a line: "[ADG+16] Marcin..." gives "ADG+16" and where the text starts; "" if the line has none ("[12]" is a number) */
+std::string
+LabelMarker(const std::string& line, size_t* textStart)
+{
+	if (line.size() < 6 || line[0] != '[' || !IsCapital(line[1]))
+		return "";
+	const size_t close = line.find(']');
+	if (close == std::string::npos || close < 4 || close > 12)
+		return "";
+	const std::string inner = line.substr(1, close - 1);
+	size_t end = inner.size();
+	if (IsLowerAscii(inner[end - 1]))
+		end--;
+	if (end < 3 || !IsDigit(inner[end - 1]) || !IsDigit(inner[end - 2]))
+		return "";
+	for (size_t i = 0; i + 2 < end; i++) {
+		if (!IsLetter(inner[i]) && inner[i] != '+')
+			return "";
+	}
+	size_t at = close + 1;
+	while (at < line.size() && line[at] == ' ')
+		at++;
+	if (at == close + 1 || at >= line.size())
+		return "";
+	*textStart = at;
+	return inner;
+}
+
 /** Whether a line can start an entry of an author-year list, and how sure that is: 2 = "Vaswani, A." or "Garfield, Eugene", 1 = "A. Vaswani" or "Ashish Vaswani,", 0 = no */
 int
 StartsLikeAuthor(const std::string& line)
@@ -1208,8 +1245,17 @@ StartsLikeAuthor(const std::string& line)
 	if (words.size() >= 2 && comma != std::string::npos && comma <= 40 && IsCapital(words[0][0]) && IsCapital(words[1][0]) && words[1].back() != ',' ) {
 		return 1;
 	}
+	// given name and family name, then the next author: "Daniel Cer, Mona Diab, Eneko Agirre," (the list goes on in the next lines; the entry before has ended, which the caller checks)
+	if (words.size() >= 2 && comma != std::string::npos && comma <= 40 && words[1].back() == ',' && IsCapital(words[0][0]) && IsCapital(words[1][0]) && IsLowerAscii(words[0][1])) {
+		// (or the line ends there: the names are one to a line)
+		if (words.size() == 2)
+			return 1;
+		const std::string& next = words[2];
+		if (next == "and" || next == "&" || (IsCapital(next[0]) && next.size() > 1 && IsLowerAscii(next[1])))
+			return 1;
+	}
 	// given name first, no comma: "Piotr Nowak. 2018. Title", "Ravi Subramahmian. 2015."
-	for (size_t i = 3; i + 5 < line.size() && i < 90; i++) {
+	for (size_t i = 3; i + 4 <= line.size() && i < 90; i++) {
 		YearAt year;
 		if (line[i - 1] == ' ' && line[i - 2] == '.' && YearAtPosition(line, i, &year)) {
 			bool names = true;
@@ -1283,6 +1329,30 @@ ParseReferenceList(const std::string& listText, bool* numberedOut)
 			entries.push_back(entry);
 		}
 		return entries;
+	}
+
+	// labels ([ADG+16], the alpha style): an entry starts at its label
+	{
+		std::vector<std::pair<size_t, std::pair<std::string, size_t>>> labelled;			// line, label, where the text starts
+		for (size_t i = 0; i < lines.size(); i++) {
+			size_t textStart = 0;
+			const std::string label = LabelMarker(lines[i], &textStart);
+			if (!label.empty())
+				labelled.push_back({i, {label, textStart}});
+		}
+		if (labelled.size() >= 4) {
+			for (size_t m = 0; m < labelled.size(); m++) {
+				const size_t endLine = m + 1 < labelled.size() ? labelled[m + 1].first : lines.size();
+				std::vector<std::string> part;
+				part.push_back(lines[labelled[m].first].substr(labelled[m].second.second));
+				for (size_t i = labelled[m].first + 1; i < endLine; i++)
+					part.push_back(lines[i]);
+				ReferenceEntry entry = ParseReferenceEntry(JoinLines(part));
+				entry.label = labelled[m].second.first;
+				entries.push_back(entry);
+			}
+			return entries;
+		}
 	}
 
 	// author-year: an entry starts where a line starts like an author and the line before it has ended
@@ -1600,6 +1670,58 @@ FindNumberedCitations(const std::string& text, int page, const ParsedReferences&
 	(void) parsed;
 }
 
+/** the places that cite entries with labels: "[BCFL13]", "[ADG+16, BHT+20]", with a pinpoint after the label ("[BCFL13, p. 5]") */
+void
+FindLabelCitations(const std::string& text, int page, const std::vector<ReferenceEntry>& entries, std::vector<TextCitation>* out)
+{
+	std::map<std::string, size_t> byLabel;
+	for (size_t i = 0; i < entries.size(); i++) {
+		if (!entries[i].label.empty())
+			byLabel[entries[i].label] = i;
+	}
+	for (size_t open = text.find('['); open != std::string::npos; open = text.find('[', open + 1)) {
+		const size_t close = text.find(']', open);
+		if (close == std::string::npos || close - open > 160)
+			continue;
+		std::vector<std::pair<std::string, Pinpoint>> found;
+		bool valid = true;
+		for (const std::string& each : SplitOn(text.substr(open + 1, close - open - 1), ';')) {
+			for (const std::string& token : SplitOn(each, ',')) {
+				std::string item = Trim(token);
+				std::string joined;
+				for (char letter : item)
+					joined += letter == '\n' ? ' ' : letter;
+				item = Trim(joined);
+				if (item.empty())
+					continue;
+				if (byLabel.count(item)) {
+					found.push_back({item, Pinpoint()});
+					continue;
+				}
+				Pinpoint pinpoint = ParsePinpoint(item);
+				if (found.empty() || pinpoint.IsEmpty() || !found.back().second.IsEmpty()) {
+					valid = false;
+					break;
+				}
+				found.back().second = pinpoint;
+			}
+			if (!valid)
+				break;
+		}
+		if (!valid || found.empty())
+			continue;
+		for (const auto& each : found) {
+			TextCitation citation;
+			citation.entry = (int) byLabel[each.first];
+			citation.page = page;
+			citation.marker = "[" + each.first + "]";
+			citation.pinpoint = each.second;
+			out->push_back(citation);
+		}
+		open = close;
+	}
+}
+
 void
 FindAuthorYearCitations(const std::string& text, int page, const std::vector<ReferenceEntry>& entries, std::vector<TextCitation>* out)
 {
@@ -1707,6 +1829,8 @@ ParseReferences(const std::vector<std::string>& pages)
 		const std::string text = JoinLines(lines);
 		if (parsed.numbered)
 			FindNumberedCitations(text, (int) p + 1, parsed, index, "[", &parsed.citations);
+		else if (!parsed.entries.front().label.empty())
+			FindLabelCitations(text, (int) p + 1, parsed.entries, &parsed.citations);
 		else
 			FindAuthorYearCitations(text, (int) p + 1, parsed.entries, &parsed.citations);
 		pageTexts.push_back(text);
