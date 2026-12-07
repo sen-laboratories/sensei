@@ -36,6 +36,27 @@ status_t MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, ent
  */
 status_t RelatePublication(const entry_ref& file, const entry_ref& reference, const std::string& stage);
 
+/**
+ * An abstract is a Markdown file beside what it describes, not an attribute of it, linked by the relation Description (kind abstract, with the language of the text); the
+ * abstract of another language is a further file. An abstract that @p work (a Reference, or a paper without one) holds as attribute moves into the file. What a file has stays
+ * unless @p overwrite; a file of that name that is somebody's own is left alone.
+ * @param stored gets the file, if there is an abstract and it was linked
+ * @return B_OK (also without any abstract), B_NOT_INITIALIZED if the SEN server is not running (the attribute stays), another error
+ */
+status_t StoreAbstract(const entry_ref& work, const std::string& abstract, const std::string& language, bool overwrite, entry_ref* stored);
+
+/** The abstract of a paper file: the file of its Reference describes the paper file as well; without a Reference (NULL) it is beside the paper. */
+status_t StorePaperAbstract(const entry_ref& file, const entry_ref* reference, const std::string& abstract, const std::string& language, bool overwrite);
+
+/**
+ * The abstract that a Reference or a paper file holds as attribute (written by an earlier version) moves into a file of its own, as above; nothing is looked up.
+ * @return B_ENTRY_NOT_FOUND if it holds none, or is neither a Reference nor a paper (the description of anything else stays)
+ */
+status_t MoveAbstract(const entry_ref& file);
+
+/** StoreAbstract() of what a paper says, with a warning in the log if it fails */
+void KeepAbstract(const entry_ref& reference, const Paper& paper, bool overwrite);
+
 /** The stage of the version that a paper that was found is, as far as the sources tell: a preprint (arXiv, the type of OpenAlex) is one; else "". */
 std::string VersionStageOf(const Paper& paper);
 

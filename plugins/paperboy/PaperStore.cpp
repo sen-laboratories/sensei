@@ -268,7 +268,7 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 	PutString(node, attr::kLanguage, paper.language, overwrite);
 	PutString(node, attr::kPublisher, paper.publisher, overwrite);
 	PutString(node, attr::kIsPartOf, paper.venue, overwrite);
-	PutString(node, attr::kDescription, paper.abstract, overwrite);
+	// (not the abstract: it is a text of its own, see work::StoreAbstract)
 	PutString(node, attr::kSubject, Join(SubjectTerms(paper)), overwrite);
 
 	std::vector<std::string> names;
@@ -289,9 +289,8 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 		spdlog::debug("no authors to write");
 
 	// access: replaced on every run
-	const Location* best = paper.BestLocation();
 	Replace(node, attr::kUrl, SourcePage(paper));
-	Replace(node, attr::kContentUrl, best != NULL ? best->pdfUrl : "");
+	Replace(node, attr::kContentUrl, paper.FullTextUrl());
 	Replace(node, attr::kOaStatus, paper.oaStatus.empty() && paper.fromOpenAlex ? "closed" : paper.oaStatus);
 	if (paper.locations.empty())
 		node.RemoveAttr(attr::kEncoding);

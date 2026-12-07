@@ -278,7 +278,51 @@ ResolvePlace(const entry_ref& file, const BMessage& libraries, BMessage* reply)
 }
 
 
+/** @p text describes the event: the relation Description, kept by the server (made again, it is the same one) */
+status_t
+Describes(const entry_ref& text, const entry_ref& event)
+{
+	BMessenger server(sen::kServerSignature);
+	if (!server.IsValid())
+		return B_NOT_INITIALIZED;
+	BMessage add(sen::cmd::kRelationAdd), answer;
+	add.AddString(sen::key::kRelationType, sen::onto::core::mime::kDescription);
+	add.AddRef(sen::key::kSourceRef, &text);
+	add.AddRef(sen::key::kTargetRef, &event);
+	const status_t result = server.SendMessage(&add, &answer, 10000000, 30000000);
+	if (result != B_OK)
+		return result;
+	if (answer.GetInt32(sen::key::kStatus, 0) >= 400) {
+		fprintf(stderr, "the SEN server: %s\n", answer.GetString(sen::key::kDetail, "no relation"));
+		return B_ERROR;
+	}
+	return B_OK;
+}
+
+
 }	// namespace
+
+
+status_t
+CalendarService::LinkDescription(const entry_ref& event)
+{
+	std::string name = event.name;
+	const size_t dot = name.rfind('.');
+	if (dot != std::string::npos && dot > 0)
+		name = name.substr(0, dot);
+	BEntry entry(&event);
+	BDirectory parent;
+	status_t status = entry.InitCheck();
+	if (status == B_OK)
+		status = entry.GetParent(&parent);
+	if (status != B_OK)
+		return status;
+	BEntry description(&parent, (name + ".md").c_str());
+	entry_ref text;
+	if (!description.Exists() || description.GetRef(&text) != B_OK)
+		return B_ENTRY_NOT_FOUND;
+	return Describes(text, event);
+}
 
 
 status_t
@@ -371,8 +415,12 @@ CalendarService::Enrich(entry_ref* file, BMessage* reply)
 			fileBase = fileBase.substr(0, dot);
 		entry_ref description;
 		const status_t written = calendar::store::WriteDescriptionFile(*file, fOptions.rename && !base.empty() ? base : fileBase, facts.title, facts.markdown, &description);
-		if (written == B_OK)
+		if (written == B_OK) {
 			note += " The description is in " + std::string(description.name) + ".";
+			const status_t linked = Describes(description, *file);
+			if (linked != B_OK && linked != B_NOT_INITIALIZED)
+				fprintf(stderr, "could not link %s to the event: %s\n", description.name, strerror(linked));
+		}
 		else if (written == B_FILE_EXISTS)
 			note += " A file of that name is there already: the description was not written.";
 	}
@@ -610,29 +658,6 @@ CalendarService::Resolve(const entry_ref& file, const char* type, const BMessage
 		}
 		return B_OK;
 	}
-
-	if (kind == temporal::mime::kEventDescription) {
-		// the Markdown file beside the event, with the name of the event: the one that this plugin made
-		std::string name = file.name;
-		const size_t dot = name.rfind('.');
-		if (dot != std::string::npos && dot > 0)
-			name = name.substr(0, dot);
-		BEntry parentEntry(&file);
-		BDirectory parent;
-		if (parentEntry.InitCheck() != B_OK || parentEntry.GetParent(&parent) != B_OK)
-			return B_OK;
-		BEntry description(&parent, (name + ".md").c_str());
-		entry_ref ref;
-		if (!description.Exists() || description.GetRef(&ref) != B_OK)
-			return B_OK;
-		BMessage item;
-		item.AddRef(sen::key::kTargetRef, &ref);
-		item.AddString(sen::attr::kRelationLabel, "described in");
-		item.AddString(sen::onto::core::attr::kRelProvenance, kSignature);
-		reply->AddMessage(sensei::key::kTargets, &item);
-		return B_OK;
-	}
-
 
 	if (kind == temporal::mime::kEventSeries) {
 		bool hasPrevious = false, hasNext = false;

@@ -773,6 +773,11 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		}
 	}
 
+	// the abstract is a text of its own that describes the work and the file
+	const status_t kept = work::StorePaperAbstract(*file, hasReference ? &reference : NULL, paper.abstract, paper.language, overwrite);
+	if (kept != B_OK && kept != B_NOT_INITIALIZED)
+		spdlog::warn("could not keep the abstract of {}: {}", file->name, strerror(kept));
+
 	int32 authors = 0, institutions = 0;
 	if (fSettings.authors != "no" && !paper.authors.empty() && sen::plugins::ExtractEntitiesIntoFiles()) {
 		AuthorMaker maker(&fHttp, fSettings, overwrite);
@@ -1045,6 +1050,7 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		fSummary = std::string("Could not write the attributes of ") + file.name + ": " + strerror(status);
 		return status;
 	}
+	work::KeepAbstract(file, paper, overwrite);
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());

@@ -82,6 +82,22 @@ struct Paper {
 
 	/** The best location, or NULL for a closed paper. */
 	const Location* BestLocation() const { return locations.empty() ? nullptr : &locations.front(); }
+
+	/**
+	 * The direct link to a free PDF: that of the best location if it has one. The best one can be only a page (the published version at a conference), then it is the PDF of the
+	 * location with the latest version (published, accepted, submitted), else that of arXiv; "" if none is known.
+	 */
+	std::string FullTextUrl() const {
+		if (!locations.empty() && !locations.front().pdfUrl.empty())
+			return locations.front().pdfUrl;
+		for (const char* version : {"publishedVersion", "acceptedVersion", "submittedVersion", ""}) {
+			for (const Location& location : locations) {
+				if (!location.pdfUrl.empty() && (*version == '\0' || location.version == version))
+					return location.pdfUrl;
+			}
+		}
+		return arxivId.empty() ? std::string() : "https://arxiv.org/pdf/" + arxivId;
+	}
 };
 
 }	// namespace paperboy

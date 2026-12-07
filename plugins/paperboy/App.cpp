@@ -172,6 +172,7 @@ App::_PrintUsage(const char* error) const
 		"  --open            open a cited work like a double click on the citation: a Reference in the file that is its publication, at the page of the cited work\n"
 		"  --page <number>   open: the page of the cited work (a printed page number) when the file has none\n"
 		"  --facts           print what is read from the beginning of the document (the fields, the title, the first page)\n"
+		"  --move-abstracts  move the abstract that a Reference or paper holds as attribute (earlier versions) into a file of its own (no network)\n"
 		"  --debug           print the reply\n"
 		"\n"
 		"Settings: ~/config/settings/" << kSettingsFile << " (key = value lines: email, unpaywall, rename, rename_pattern,\n"
@@ -187,7 +188,7 @@ App::ArgvReceived(int32 argc, char** argv)
 	uint32 what = sensei::cmd::kExtract;
 	bool open = false;
 	int32 openPage = 0;
-	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false;
+	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false, moveAbstracts = false;
 	std::vector<std::string> files;
 
 	for (int32 i = 1; i < argc; i++) {
@@ -216,6 +217,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			open = true;
 		} else if (strcmp(arg, "--page") == 0 && i + 1 < argc) {
 			openPage = atoi(argv[++i]);
+		} else if (strcmp(arg, "--move-abstracts") == 0) {
+			moveAbstracts = true;
 		} else if (strcmp(arg, "--facts") == 0) {
 			facts = true;
 		} else if (strcmp(arg, "--text") == 0) {
@@ -296,6 +299,16 @@ App::ArgvReceived(int32 argc, char** argv)
 		}
 		if (facts) {
 			_Service()->PrintFacts(ref);
+			continue;
+		}
+		if (moveAbstracts) {
+			const status_t moved = paperboy::work::MoveAbstract(ref);
+			if (moved == B_OK)
+				std::cout << file << ": abstract moved into a file" << std::endl;
+			else if (moved != B_ENTRY_NOT_FOUND) {
+				std::cerr << file << ": " << strerror(moved) << std::endl;
+				fExitCode = 1;
+			}
 			continue;
 		}
 		BMessage message(what);

@@ -1182,6 +1182,35 @@ TestIntents()
 
 
 static void
+TestFullTextUrl()
+{
+	using namespace paperboy;
+	Paper paper;
+	CHECK_EQ(paper.FullTextUrl(), "");
+	// the best location is only the page of the published version: the PDF of another copy is the full text
+	Location page, preprint, accepted;
+	page.landingUrl = "https://proceedings.example.org/abstract.html";
+	page.version = "publishedVersion";
+	preprint.pdfUrl = "https://arxiv.org/pdf/1706.03762";
+	preprint.version = "submittedVersion";
+	accepted.pdfUrl = "https://repository.example.org/accepted.pdf";
+	accepted.version = "acceptedVersion";
+	paper.locations = {page, preprint};
+	CHECK_EQ(paper.FullTextUrl(), preprint.pdfUrl);
+	paper.locations = {page, preprint, accepted};
+	CHECK_EQ(paper.FullTextUrl(), accepted.pdfUrl);
+	// the best location wins when it has a PDF
+	paper.locations = {preprint, accepted};
+	CHECK_EQ(paper.FullTextUrl(), preprint.pdfUrl);
+	// no PDF at any location: arXiv, if the work is there
+	paper.locations = {page};
+	CHECK_EQ(paper.FullTextUrl(), "");
+	paper.arxivId = "1706.03762";
+	CHECK_EQ(paper.FullTextUrl(), "https://arxiv.org/pdf/1706.03762");
+}
+
+
+static void
 TestSourcePage()
 {
 	Paper paper;
@@ -1375,6 +1404,7 @@ main(int argc, char** argv)
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
 	TestSourcePage();
+	TestFullTextUrl();
 	TestCitedWorks();
 	TestIntents();
 	TestCrossref();

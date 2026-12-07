@@ -7,10 +7,14 @@
 
 #include <Messenger.h>
 #include <Roster.h>
+#include <Directory.h>
 #include <Entry.h>
+#include <File.h>
 #include <Node.h>
+#include <NodeInfo.h>
 #include <Path.h>
 #include <String.h>
+#include <fs_attr.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -20,6 +24,7 @@
 
 #include <fs_attr.h>
 
+#include <sen/SenAttributes.h>
 #include <sen/Sen.h>
 #include <sen/SenMessages.h>
 #include <sen/SenOntoCore.h>
@@ -179,13 +184,24 @@ VersionStageOf(const Paper& paper)
 }
 
 
+void
+KeepAbstract(const entry_ref& reference, const Paper& paper, bool overwrite)
+{
+	const status_t result = StoreAbstract(reference, paper.abstract, paper.language, overwrite, NULL);
+	if (result != B_OK && result != B_NOT_INITIALIZED)
+		spdlog::warn("could not keep the abstract of {}: {}", reference.name, strerror(result));
+}
+
+
 status_t
 MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, entry_ref* reference, bool* created)
 {
 	*created = false;
 	if (store::FindReference(paper.doi, paper.arxivId, paper.openAlexId, file, reference)) {
 		BNode node(reference);
-		return store::WriteReference(node, paper, overwrite);
+		const status_t updated = store::WriteReference(node, paper, overwrite);
+		KeepAbstract(*reference, paper, overwrite);
+		return updated;
 	}
 
 	const std::string name = TruncateUtf8(SqueezeBlanks(paper.title), kMaxNameBytes);
@@ -211,28 +227,27 @@ MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, entry_ref* r
 	}
 	BNode node(reference);
 	const status_t written = store::WriteReference(node, paper, overwrite);
+	KeepAbstract(*reference, paper, overwrite);
 	if (*created)
 		spdlog::info("made the Reference '{}'", reference->name);
 	return written;
 }
 
 
-status_t
-RelatePublication(const entry_ref& file, const entry_ref& reference, const std::string& stage)
+/** the relation @p type from @p source to @p target, with its properties, made by the server (made again, it is the same one) */
+static status_t
+Relate(const entry_ref& source, const entry_ref& target, const char* type, const BMessage& properties)
 {
 	BMessenger server(sen::kServerSignature);
 	if (!server.IsValid())
 		return B_NOT_INITIALIZED;
 
 	BMessage add(sen::cmd::kRelationAdd), answer;
-	add.AddString(sen::key::kRelationType, sen::onto::papers::mime::kPublication);
-	add.AddRef(sen::key::kSourceRef, &file);
-	add.AddRef(sen::key::kTargetRef, &reference);
-	if (!stage.empty()) {
-		BMessage properties;
-		properties.AddString(sen::onto::papers::attr::kRelVersionStage, stage.c_str());
+	add.AddString(sen::key::kRelationType, type);
+	add.AddRef(sen::key::kSourceRef, &source);
+	add.AddRef(sen::key::kTargetRef, &target);
+	if (!properties.IsEmpty())
 		add.AddMessage(sen::key::kRelationProperties, &properties);
-	}
 	status_t result = AskServer(server, &add, &answer);
 	if (result != B_OK)
 		return result;
@@ -242,6 +257,197 @@ RelatePublication(const entry_ref& file, const entry_ref& reference, const std::
 	}
 	return B_OK;
 }
+
+
+status_t
+RelatePublication(const entry_ref& file, const entry_ref& reference, const std::string& stage)
+{
+	BMessage properties;
+	if (!stage.empty())
+		properties.AddString(sen::onto::papers::attr::kRelVersionStage, stage.c_str());
+	return Relate(file, reference, sen::onto::papers::mime::kPublication, properties);
+}
+
+
+/** the language tag of a paper as a file name and a property can have it (en, de-AT) */
+static std::string
+LanguageTag(const std::string& language)
+{
+	std::string tag;
+	for (char c : language) {
+		if (!isalnum(static_cast<unsigned char>(c)) && c != '-')
+			break;
+		tag += c;
+	}
+	return tag;
+}
+
+
+static BMessage
+AbstractProperties(const std::string& tag)
+{
+	BMessage properties;
+	properties.AddString(sen::onto::core::attr::kRelDescriptionKind, "abstract");
+	if (!tag.empty())
+		properties.AddString(sen::onto::core::attr::kRelLanguage, tag.c_str());
+	return properties;
+}
+
+
+/** whether the file says @p text (blanks at the ends aside) */
+static bool
+FileSays(const entry_ref& file, const char* text)
+{
+	BFile content(&file, B_READ_ONLY);
+	off_t size = 0;
+	if (content.InitCheck() != B_OK || content.GetSize(&size) != B_OK || size > 1024 * 1024)
+		return false;
+	std::string said(size, '\0');
+	if (size > 0 && content.Read(&said[0], size) != size)
+		return false;
+	BString held(said.c_str()), wanted(text);
+	held.Trim();
+	wanted.Trim();
+	return held == wanted;
+}
+
+
+/** a file of that name can take the abstract: there is none, it is empty, it describes something already, or it says the same. Else it is somebody's own */
+static bool
+CanTake(BDirectory& folder, const char* name, const std::string& text)
+{
+	BEntry entry(&folder, name);
+	if (!entry.Exists())
+		return true;
+	BString relations(sen::onto::core::mime::kDescription);
+	relations.RemoveFirst("relation/");
+	relations.Prepend(sen::attr::kRelationPrefix);
+	BNode node(&entry);
+	attr_info info;
+	off_t size = 0;
+	entry_ref ref;
+	return (node.GetSize(&size) == B_OK && size == 0) || node.GetAttrInfo(relations.String(), &info) == B_OK
+		|| (entry.GetRef(&ref) == B_OK && FileSays(ref, text.c_str()));
+}
+
+
+status_t
+StoreAbstract(const entry_ref& work, const std::string& abstract, const std::string& language, bool overwrite, entry_ref* stored)
+{
+	// an abstract that the work still has as attribute (made by an earlier version, or typed) moves into the file; it stays unless @p overwrite
+	BNode node(&work);
+	BString held;
+	const bool inAttribute = node.ReadAttrString(attr::kDescription, &held) == B_OK && !held.IsEmpty();
+	const std::string text = (inAttribute && !overwrite) || abstract.empty() ? std::string(held.String()) : abstract;
+	if (text.empty())
+		return B_OK;
+
+	BEntry entry(&work), parent;
+	BDirectory folder;
+	status_t result = entry.GetParent(&parent);
+	if (result == B_OK)
+		result = folder.SetTo(&parent);
+	if (result != B_OK)
+		return result;
+
+	// beside the work, with its name (a paper file without its extension); the abstract of another language is a file of its own
+	std::string base = work.name;
+	for (const char* extension : {".pdf", ".epub"}) {
+		const size_t length = strlen(extension);
+		if (base.size() > length && strcasecmp(base.c_str() + base.size() - length, extension) == 0)
+			base.erase(base.size() - length);
+	}
+	base = TruncateUtf8(base, B_FILE_NAME_LENGTH - 24);
+	const std::string tag = LanguageTag(language);
+	std::string name = base + ".md";
+	BString other;
+	if (!tag.empty() && BNode(&folder, name.c_str()).ReadAttrString(attr::kLanguage, &other) == B_OK && !other.IsEmpty() && other != tag.c_str())
+		name = base + "." + tag + ".md";
+	if (!CanTake(folder, name.c_str(), text))
+		name = base + ".abstract" + (tag.empty() ? "" : "." + tag) + ".md";
+	if (!CanTake(folder, name.c_str(), text))
+		return B_FILE_EXISTS;
+
+	BFile file(&folder, name.c_str(), B_READ_WRITE | B_CREATE_FILE);
+	off_t size = 0;
+	result = file.InitCheck();
+	if (result == B_OK)
+		result = file.GetSize(&size);
+	if (result != B_OK)
+		return result;
+	// (what is in the file stays: it may have been corrected by hand)
+	if (size == 0 || overwrite) {
+		const std::string content = text + "\n";
+		if (file.SetSize(0) != B_OK || file.WriteAt(0, content.data(), content.size()) != static_cast<ssize_t>(content.size()))
+			return B_IO_ERROR;
+	}
+	BNodeInfo(&file).SetType("text/markdown");
+	if (!tag.empty())
+		file.WriteAttr(attr::kLanguage, B_STRING_TYPE, 0, tag.c_str(), tag.size() + 1);
+	file.Sync();
+
+	entry_ref description;
+	result = BEntry(&folder, name.c_str()).GetRef(&description);
+	if (result != B_OK)
+		return result;
+	result = Relate(description, work, sen::onto::core::mime::kDescription, AbstractProperties(tag));
+	if (result != B_OK)
+		return result;
+	if (stored != NULL)
+		*stored = description;
+	// (the attribute goes only when the file says what it said, or was replaced on request)
+	if (inAttribute && (overwrite || FileSays(description, held.String())))
+		node.RemoveAttr(attr::kDescription);
+	return B_OK;
+}
+
+
+status_t
+StorePaperAbstract(const entry_ref& file, const entry_ref* reference, const std::string& abstract, const std::string& language, bool overwrite)
+{
+	if (reference == NULL)
+		return StoreAbstract(file, abstract, language, overwrite, NULL);
+
+	// one text for the work and for the file that publishes it
+	BNode node(&file);
+	BString held;
+	const bool inAttribute = node.ReadAttrString(attr::kDescription, &held) == B_OK && !held.IsEmpty();
+	entry_ref text;
+	status_t result = StoreAbstract(*reference, abstract.empty() ? std::string(held.String()) : abstract, language, overwrite, &text);
+	if (result != B_OK || text.name == NULL)
+		return result;
+	result = Relate(text, file, sen::onto::core::mime::kDescription, AbstractProperties(LanguageTag(language)));
+	if (result == B_OK && inAttribute && (overwrite || FileSays(text, held.String())))
+		node.RemoveAttr(attr::kDescription);
+	return result;
+}
+
+status_t
+MoveAbstract(const entry_ref& file)
+{
+	BNode node(&file);
+	BString held, language, arxivId, openAlexId;
+	if (node.ReadAttrString(attr::kDescription, &held) != B_OK || held.IsEmpty())
+		return B_ENTRY_NOT_FOUND;
+	node.ReadAttrString(attr::kLanguage, &language);
+	char type[B_MIME_TYPE_LENGTH] = "";
+	BNodeInfo(&node).GetType(type);
+	if (strcmp(type, sen::onto::papers::mime::kReference) == 0)
+		return StoreAbstract(file, std::string(), language.String(), false, NULL);
+
+	// only a paper: the description of anything else (a person, a place, an event) is not an abstract
+	BString semantic;
+	attr_info state;
+	if ((node.ReadAttrString(sen::attr::kType, &semantic) != B_OK || semantic != kSemanticType) && node.GetAttrInfo(attr::kState, &state) != B_OK)
+		return B_ENTRY_NOT_FOUND;
+
+	node.ReadAttrString(attr::kArxivId, &arxivId);
+	node.ReadAttrString(attr::kOpenAlexWork, &openAlexId);
+	entry_ref reference;
+	const bool found = store::FindReference(store::StoredDoi(node), arxivId.String(), openAlexId.String(), file, &reference);
+	return StorePaperAbstract(file, found ? &reference : NULL, std::string(), language.String(), false);
+}
+
 
 }	// namespace work
 }	// namespace paperboy

@@ -10,13 +10,14 @@ the semantic type of the ontology *SEN Temporal* and the attributes that the fil
 | Feature | What it does |
 |---|---|
 | **identify** | One event: the semantic type `entity/x-vnd.sen-labs.entity.event`; several: `entity/x-vnd.sen-labs.entity.calendar` (`META:TYPE`) |
-| **enrich** | Writes the attributes (below), names the file after the event and keeps the description in a Markdown file beside it. No network |
+| **enrich** | Writes the attributes (below), names the file after the event and keeps the description in a Markdown file beside it, linked to it (relation *Description*). No network |
 | **navigate** | Works out the relations of an event when they are opened (below) |
 
 ```sh
 SenCalendarExtractor --describe invite.ics             # what would be written, nothing is changed
 SenCalendarExtractor --enrich invite.ics               # the attributes, the name, the Markdown file
 SenCalendarExtractor --identify *.ics
+SenCalendarExtractor --link-descriptions *.ics         # events of an earlier version: link the Markdown file beside each as its description
 SenCalendarExtractor --library /tmp/lib --resolve relation/x-vnd.sen-labs.relation.event.attendee invite.ics
 ```
 Use `--library <folder>` when you try a relation: the people and places that it finds are made there (else in the Library of the current context of SEN, where a test leaves files).
@@ -38,6 +39,12 @@ The attributes are those of the ontology (`SenOntoTemporal.h`): `dc:title`, `dc:
   `SEN:meetingType`: Zoom, Google Meet, Microsoft Teams, Webex, Jitsi, GoToMeeting, Whereby, Skype; any other service of a conference property is *Other*. An event with a meeting and no place is *Online*.
 * **The description** is Markdown: the HTML of Outlook (`X-ALT-DESC`) or of Google (tags in the text) becomes links, bold, italic, lists and line breaks; plain text keeps its lines and gets its links.
 
+## The description of an event
+
+The Markdown file beside an enriched event is linked to it with the relation **Description** of SEN (`relation/x-vnd.sen-labs.relation.description`: *describes* / *described by*), which the server keeps, so it is found
+under its name or any other, and an event can have further descriptions (one per language, for example). Up to the beta 9 it was a relation that the plugin worked out from the name of the file: `--link-descriptions`
+links the files of events that were enriched then.
+
 ## The relations of an event
 
 They are **not stored**: the server asks the plugin when the relation is opened (*Open related*, group *Event*), so they are right at that moment. People and places are **entities**: they are made in the Library when the relation is opened (a person that
@@ -46,7 +53,6 @@ is there already is found by its address), and the folder of the relation is tem
 | Relation | Seen from the event | Seen from the other one | What it has |
 |---|---|---|---|
 | **Attendee** | attendee | attends | the *Role* (organizer, required, optional, chair, resource), the *Response* (Accepted, Declined, Tentative, Needs action, Delegated); the *Kind* is `you` for the person that you are (*Myself*) |
-| **Description** | described in | describes | the Markdown file beside the event, with its name (when there is one) |
 | **Takes place at** | takes place at | hosts | the place of the location text, with its coordinates if the file has them (it is enriched by Spaces) |
 | **Event Series** | next | previous | the instance of a repeating event after and before this one: title, start, end and *Instance* (the RECURRENCE-ID); the rule, its exceptions, extra dates and moved instances of the file are taken into account |
 | **Events** (of a calendar) | contains | part of | a **contained** relation (a self relation, as the outline of a PDF is): the calendar extractor reads the events from the file (feature *extract*) and the menu shows them as a list, in order of their start, each with title, start, end and identifier; a click opens the calendar file with its application (Shoji). The relation has `materialise_as` Event: **Add to Library** (and *Open related* on an item) makes the event a calendar file of its own in the Library (found again by its UID, so nothing is made twice; an event without a UID is known by a key made of what it says), enriched like a received event: the *materialise* request of the server (`sensei::cmd::kMaterialise`, command line `--materialise <key> --library <folder>`) |

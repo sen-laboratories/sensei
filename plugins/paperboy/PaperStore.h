@@ -86,7 +86,7 @@ bool IsReference(const entry_ref& file);
 
 /**
  * @brief Writes what is known about the work into a Reference: the bibliographic data (as WritePaper(): what is there stays unless @p overwrite), the ids (DOI, arXiv id, OpenAlex id), the
- * access data and the number of citations. No state: the Reference is not enriched, it is the result.
+ * access data and the number of citations. No state: the Reference is not enriched, it is the result. Not the abstract: see work::StoreAbstract.
  */
 status_t WriteReference(BNode& node, const Paper& paper, bool overwrite);
 

@@ -13,13 +13,14 @@ Finds out what a scientific paper is, fetches its metadata and tells you where i
 | Feature | What it does | Network |
 |---|---|---|
 | **identify** | A DOI that the document states (a field of the file, the first page, an arXiv stamp) says "paper": sets the semantic type `META:TYPE` = `document/scientific-paper` | no |
-| **enrich** | Looks the paper up in [OpenAlex](https://openalex.org) and [Unpaywall](https://unpaywall.org) and writes title, authors with ORCID and affiliation, date, keywords, abstract, venue, the open access status and links, the number of citations and the cited works into the attributes of the file | yes |
+| **enrich** | Looks the paper up in [OpenAlex](https://openalex.org) and [Unpaywall](https://unpaywall.org) and writes title, authors with ORCID and affiliation, date, keywords, venue, the open access status and links, the number of citations and the cited works into the attributes of the file, and the abstract into a file of its own (see *The abstract*) | yes |
 | **extract** | The papers that this one cites, as references (outgoing relations); a cited paper that is on this computer is told by its path. **Off for the server for now** (see below), `SenPaperboy --extract` works | only if not enriched |
 
 ```sh
 SenPaperboy --identify paper.pdf          # is it a paper? (sets the semantic type)
 SenPaperboy --enrich --email me@example.org *.pdf    # look up and write the attributes
 SenPaperboy --extract --local paper.pdf   # cited papers that are on this computer
+SenPaperboy --move-abstracts *.pdf        # abstracts of an earlier version into files of their own
 ```
 The server calls the plugin with the file (`B_REFS_RECEIVED` with `SEN:self` for the extraction, `'SEer'` for enrich, `'SEid'` for identify). **Tracker's Enrich** sends `B_REFS_RECEIVED` *without* `SEN:self` and with `wipe` (Shift held): that is an enrichment, and the work is announced by a notification ("Enriching paper") which the answer replaces ("Paper enriched" with what was found, or why nothing was). `SenPaperboy --help` lists the options, `--facts` shows what is read from a document.
 
@@ -62,10 +63,9 @@ The attributes are the same for all formats and use the vocabularies that exist 
 | `schema:author` | message | one `schema:author` entry per author: `schema:name`, `schema:identifier` (ORCID URL), `schema:affiliation` |
 | `dc:date` | time | day of publication |
 | `dc:subject` | string | the topics and keywords, a list separated by `,`: the **topics** of the classification (the OpenAlex `topics`, the best three; the categories of arXiv by their names, `cs.CL` is *Computation and Language*), then the **keywords** (OpenAlex `keywords` with a score of 0.3 or more; if there are none the `concepts`). See *Topics and labels* |
-| `dc:description` | string | the abstract, rebuilt from the inverted index of OpenAlex |
 | `dc:publisher`, `dc:language`, `dcterms:isPartOf` | string | publisher, language, journal / conference / repository |
 | `schema:url` | string | the page about the paper (*Source*): that of the DOI, else the abstract at arXiv, else a landing page that is not the PDF, else the page at OpenAlex |
-| `schema:contentUrl` | string | direct link to the PDF of the best open access copy (only if there is one) |
+| `schema:contentUrl` | string | direct link to a PDF (*Full text*): that of the best open access copy, else of another copy (the published one first, then the accepted, then the submitted), else the PDF at arXiv; only if there is one |
 | `SEN:oaStatus` | string | `gold`, `green`, `hybrid`, `bronze`, `diamond` or `closed` |
 | `schema:encoding` | message | one `schema:MediaObject` per place to read the paper (best first): `schema:contentUrl`, `schema:encodingFormat`, `SEN:source` (`unpaywall` or `openalex`), `SEN:oaStatus`, `SEN:version`, `schema:license`, `SEN:isBest` |
 | `SEN:citationCount` | int32 | how often the paper is cited |
@@ -150,6 +150,12 @@ The **citations of a Reference** are read from the files that publish it: the se
 
 **Enriching a Reference** (Enrich on the entity, for example one that was made from a citation) looks the work up: by its DOI, else its arXiv id, else (when it has no id) its citation text or title and authors are sent to **Crossref** (`query.bibliographic`). A work counts only if it is the same one: the title is nearly the same (85 %), the year is the same or one off (a preprint and the published paper) and the first author's family name is one of the authors. Two that fit equally well are no answer. The data of the work is then written into the Reference as above. Nothing is changed if no source knows the work for sure; a Reference with no year in it can hardly be matched by Crossref (the same title is often registered more than once).
 
+### The abstract
+
+Neither a paper file nor a Reference holds the abstract as an attribute: it is a **Markdown file** beside it, named after it (`<name>.md`, without `.pdf` or `.epub`; the abstract in a further language is `<name>.<language>.md`), and linked to it by the relation **Description** (`relation/x-vnd.sen-labs.relation.description`, *describes* / *described by*) with the *Kind* `abstract` (`SEN:REL:Kind`) and the language of the text (`dc:language`). A paper file and its Reference share one such file. So a work can have its abstract in several languages, and the text is yours to edit: what a file has stays unless you overwrite. A file of that name that is somebody's own (not the description of this work, with other text) is not touched: the abstract goes to `<name>.abstract.md` then. The text is rebuilt from the inverted index of OpenAlex, or comes from arXiv or Crossref.
+
+A work that still has the abstract in `dc:description` (made by an earlier version) hands it over to such a file at its next enrichment, or at once, without the network, with `SenPaperboy --move-abstracts <files>`. The attribute is removed when the file says the same text; without the SEN server it is left as it is.
+
 ### Opening a citation
 
 A double click on a citation (or its item in the menu of the relation) opens the cited work where the citation names it:
@@ -218,7 +224,7 @@ The end-to-end tests with the real SEN server are in `sen-core/tests/vm/Paperboy
 
 [`docs/spec.md`](docs/spec.md) is the specification this started from. It was written without SEN's conventions, so:
 
-* **Attributes, not `xattr` keys:** `sen.schema:name` is `dc:title`, `sen.dcterms:identifier` is `dc:identifier`, `sen.schema:datePublished` is `dc:date` (a time), `sen.schema:keywords` is `dc:subject`, `sen.schema:abstract` is `dc:description`, `sen.pdf_url` is `schema:contentUrl`, `sen.oa_status` is `SEN:oaStatus`, `sen.schema:type` is the semantic type `META:TYPE`, `sen.status` is in `paperboy:state`. Structured values are messages (`schema:author`, `schema:encoding`), not JSON strings.
+* **Attributes, not `xattr` keys:** `sen.schema:name` is `dc:title`, `sen.dcterms:identifier` is `dc:identifier`, `sen.schema:datePublished` is `dc:date` (a time), `sen.schema:keywords` is `dc:subject`, `sen.schema:abstract` is a Description file of the paper and its Reference, `sen.pdf_url` is `schema:contentUrl`, `sen.oa_status` is `SEN:oaStatus`, `sen.schema:type` is the semantic type `META:TYPE`, `sen.status` is in `paperboy:state`. Structured values are messages (`schema:author`, `schema:encoding`), not JSON strings.
 * **Relations are the server's.** The plugin does not write `SEN:relation`; the extraction returns the citations in the format of the plugins. `dcterms:isReferencedBy` is only the count.
 * **Two plugins in one:** the "Enricher" (Unpaywall) and the "Extractor" (OpenAlex) are the features *enrich* and *extract* of one plugin; OpenAlex also supplies the bibliographic data and the open access data when Unpaywall cannot be asked (no address) or does not know the DOI (arXiv).
 * **Keywords** come from the OpenAlex `keywords` (the `concepts` are deprecated and only the fallback); the OpenAlex `topics` and the arXiv categories are the topics. Both are in `dc:subject`, and both become entities (*Topics and labels*).

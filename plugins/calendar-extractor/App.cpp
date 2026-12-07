@@ -73,6 +73,7 @@ App::_PrintUsage(const char* error) const
 		"  --no-rename         enrich: keep the name of the file\n"
 		"  --name-pattern <p>  enrich: name the file after this pattern ({date} {time} {year} {month} {day} {hour} {minute} {title}, default {date}_{time}_{title})\n"
 		"  --no-description    enrich: no Markdown file for the description\n"
+		"  --link-descriptions only link the Markdown file beside each event to it as its description (events enriched by an earlier version)\n"
 		"  --describe          print what would be written (nothing is changed)\n"
 		"  --extract           print the events that a calendar file with several events contains (a self relation, what the server asks for)\n"
 		"  --materialise <key> make the event with this identifier (the key of an item of --extract) a file of its own, in the folder of --library (repeat for several)\n"
@@ -86,7 +87,7 @@ App::ArgvReceived(int32 argc, char** argv)
 {
 	fNotify = false;		// a person at the command line reads the output
 	uint32 what = sensei::cmd::kEnrich;
-	bool describe = false;
+	bool describe = false, linkDescriptions = false;
 	std::string relationType;
 	std::vector<std::string> keys;
 	std::vector<std::string> files;
@@ -113,6 +114,8 @@ App::ArgvReceived(int32 argc, char** argv)
 				return;
 			}
 			fOptions.namePattern = argv[i];
+		} else if (strcmp(arg, "--link-descriptions") == 0) {
+			linkDescriptions = true;
 		} else if (strcmp(arg, "--no-description") == 0) {
 			fOptions.description = false;
 		} else if (strcmp(arg, "--library") == 0 && i + 1 < argc) {
@@ -157,6 +160,13 @@ App::ArgvReceived(int32 argc, char** argv)
 		}
 		if (describe) {
 			CalendarService(fOptions).Describe(ref);
+			continue;
+		}
+		if (linkDescriptions) {
+			const status_t linked = CalendarService(fOptions).LinkDescription(ref);
+			std::cout << name << (linked == B_OK ? ": description linked" : linked == B_ENTRY_NOT_FOUND ? ": no description file" : ": not linked") << std::endl;
+			if (linked != B_OK && linked != B_ENTRY_NOT_FOUND)
+				fExitCode = 1;
 			continue;
 		}
 		BMessage message(what);

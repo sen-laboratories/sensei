@@ -13,7 +13,7 @@
 
 /**
  * What the plugin does: finds out that a calendar file is an event (identify), writes what the file says into its attributes, names the file after the event and keeps its description
- * in a Markdown file beside it (enrich), and works out the relations of an event when they are opened (resolve): its attendees, its place and the instances of its series.
+ * in a Markdown file beside it that describes it (enrich), and works out the relations of an event when they are opened (resolve): its attendees, its place and the instances of its series.
  */
 /** the names that the plugin gives the properties of its contained items, which the server maps to the attributes (`SEN:attrMapping` in Resources.rdef) */
 inline constexpr char kStartAlias[] = "start";
@@ -60,6 +60,13 @@ public:
 
 	/** Prints what would be written for the event of the file, and the relations that it would give (for the command line). */
 	status_t				Describe(const entry_ref& file);
+
+	/**
+	 * Links the Markdown file beside the event, with its name, to it as its description (the relation Description), nothing else: for events that were enriched by an earlier version,
+	 * which found the file by its name only.
+	 * @return B_ENTRY_NOT_FOUND if there is no such file
+	 */
+	status_t				LinkDescription(const entry_ref& event);
 
 	/** A short title and text for the notification that tells what was done. */
 	const std::string&		SummaryTitle() const { return fSummaryTitle; }

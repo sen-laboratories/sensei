@@ -51,7 +51,6 @@ resource file_types message {
     "types" = "relation/x-vnd.sen-labs.relation.calendar.events",
     "types" = "relation/x-vnd.sen-labs.relation.event.attendee",
     "types" = "relation/x-vnd.sen-labs.relation.event.location",
-    "types" = "relation/x-vnd.sen-labs.relation.event.description",
     "types" = "relation/x-vnd.sen-labs.relation.event.series"
 };
 
