@@ -13,10 +13,13 @@
 
 #include <Directory.h>
 #include <Entry.h>
+#include <File.h>
 #include <Node.h>
+#include <NodeInfo.h>
 #include <fs_attr.h>
 #include <Path.h>
 #include <String.h>
+#include <Url.h>
 
 #include <Application.h>
 #include <Roster.h>
@@ -24,6 +27,7 @@
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
 #include <sen/SenChoice.h>
+#include <sen/SenLibrary.h>
 #include <sen/SenList.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
@@ -41,6 +45,7 @@
 #include "PaperName.h"
 #include "PaperSources.h"
 #include "PaperStore.h"
+#include "PaperString.h"
 #include "PaperText.h"
 #include "PaperTitle.h"
 #include "PaperWork.h"
@@ -49,6 +54,9 @@
 using namespace paperboy;
 
 namespace {
+
+/** the folder of a Library where the files of publications are */
+constexpr char kPublicationsFolder[] = "Publications";
 
 /** the references of one paper that are looked up: the citations of a handbook can number thousands */
 constexpr size_t kMaxReferences = 300;
@@ -806,7 +814,151 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 
 
 status_t
-Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite)
+Paperboy::_FindWorkByTitle(const entry_ref& reference, Paper* paper)
+{
+	BNode node(&reference);
+	BString title;
+	if (!fSettings.titleSearch || node.ReadAttrString(attr::kTitle, &title) != B_OK || title.IsEmpty())
+		return B_ENTRY_NOT_FOUND;
+	int year = 0;
+	time_t date = 0;
+	struct tm parts;
+	if (node.ReadAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) == (ssize_t) sizeof(date) && gmtime_r(&date, &parts) != NULL)
+		year = parts.tm_year + 1900;
+	auto otherYear = [year](int found) { return year > 0 && found > 0 && abs(found - year) > 1; };
+
+	DocumentFacts facts;
+	facts.infoTitle = title.String();
+	Paper found;
+	paperboy::Reference hit;
+	status_t status = _FindByTitle(facts, &hit);
+	if (status == B_OK && !otherYear(hit.year))
+		status = hit.doi.empty() ? _LookUpById(hit.openAlexId, &found) : _LookUp(hit.doi, &found, true);
+	else if (status != B_CANCELED) {
+		const char* how = NULL;
+		status = _FindElsewhere(facts, true, std::vector<std::string>(), &found, &how);
+		if (status == B_OK && otherYear(found.year))
+			status = B_ENTRY_NOT_FOUND;
+	}
+	if (status != B_OK)
+		return status;
+	*paper = found;
+	return store::WriteReference(node, found, false);
+}
+
+
+status_t
+Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file)
+{
+	Paper paper;
+	BMessage unused;
+	status_t status = EnrichReference(reference, &unused, false, &paper);
+	if (status == B_ENTRY_NOT_FOUND)
+		status = _FindWorkByTitle(reference, &paper);
+
+	BNode referenceNode(&reference);
+	BString text;
+	std::string title = paper.title;
+	if (title.empty())
+		title = referenceNode.ReadAttrString(attr::kTitle, &text) == B_OK ? text.String() : reference.name;
+	fSummaryTitle = "Cited paper not fetched";
+
+	// where a copy may be: the open access locations that were found, what the Reference has, and arXiv
+	std::vector<std::string> addresses;
+	auto add = [&addresses](const std::string& address) {
+		if (!address.empty() && std::find(addresses.begin(), addresses.end(), address) == addresses.end())
+			addresses.push_back(address);
+	};
+	for (const Location& location : paper.locations)
+		add(location.pdfUrl);
+	if (referenceNode.ReadAttrString(attr::kContentUrl, &text) == B_OK)
+		add(text.String());
+	if (!paper.arxivId.empty())
+		add("https://arxiv.org/pdf/" + paper.arxivId);
+	else if (referenceNode.ReadAttrString(attr::kArxivId, &text) == B_OK && !text.IsEmpty())
+		add(std::string("https://arxiv.org/pdf/") + text.String());
+	if (addresses.empty()) {
+		fSummary = "No free full text of '" + title + "' is known.";
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	HttpClient download(UserAgent(""));
+	HttpOptions options;
+	options.accept = "application/pdf";
+	options.maxAttempts = 1;
+	options.networkRetries = 1;
+	std::string body, from;
+	for (const std::string& address : addresses) {
+		status = download.Get(address, &body, options);
+		// (a page that asks to sign in or to pay is no copy)
+		if (status == B_OK && body.compare(0, 5, "%PDF-") == 0) {
+			from = address;
+			break;
+		}
+		spdlog::info("no PDF from {}: {}", address, status == B_OK ? "the answer is not one" : strerror(status));
+	}
+	if (from.empty()) {
+		fSummary = "The free copy of '" + title + "' could not be downloaded.";
+		return B_ENTRY_NOT_FOUND;
+	}
+
+	entry_ref library;
+	status = sen::library::FolderFor(NULL, &library);
+	BDirectory root, publications;
+	if (status == B_OK)
+		status = root.SetTo(&library);
+	if (status == B_OK) {
+		status = root.CreateDirectory(kPublicationsFolder, &publications);
+		if (status == B_FILE_EXISTS)
+			status = publications.SetTo(&root, kPublicationsFolder);
+	}
+	if (status != B_OK) {
+		fSummary = std::string("No folder for the publication in the Library: ") + strerror(status);
+		return status;
+	}
+
+	std::string name = TruncateUtf8(SqueezeBlanks(title), 120);
+	std::replace(name.begin(), name.end(), '/', '-');
+	std::string fileName = name + ".pdf";
+	for (int number = 2; publications.Contains(fileName.c_str()); number++)
+		fileName = name + " (" + std::to_string(number) + ").pdf";
+	BFile target;
+	status = publications.CreateFile(fileName.c_str(), &target, true);
+	if (status == B_OK && target.Write(body.data(), body.size()) != (ssize_t) body.size())
+		status = B_IO_ERROR;
+	BEntry entry(&publications, fileName.c_str());
+	if (status == B_OK)
+		status = entry.GetRef(file);
+	if (status != B_OK) {
+		entry.Remove();
+		fSummary = std::string("The publication could not be saved: ") + strerror(status);
+		return status;
+	}
+	BNodeInfo(&target).SetType("application/pdf");
+	target.Unset();
+
+	// what is known of the paper, so that it is found again, and the relation to the work
+	store::EnsureIndex(*file);
+	store::SetSemanticType(*file);
+	BNode node(file);
+	if (!paper.title.empty())
+		store::WritePaper(node, paper, source::kAttribute, paper.fromUnpaywall, false, std::vector<paperboy::Reference>());
+	else
+		store::WriteDocumentTitle(node, title, false);
+	if (_WriteThumbnail(*file, false))
+		_ShareThumbnail(*file, reference);
+	work::RelatePublication(*file, reference, work::VersionStageOf(paper));
+
+	BUrl url(from.c_str(), true);
+	fSummaryTitle = "Cited paper fetched";
+	fSummary = "'" + title + "' from " + url.Host().String() + ", in Publications of the Library.";
+	spdlog::info("{}: {} bytes from {}", fileName, body.size(), from);
+	return B_OK;
+}
+
+
+status_t
+Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite, Paper* looked)
 {
 	fSummary.clear();
 	fSummaryTitle = "Reference not enriched";
@@ -885,6 +1037,8 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	if (looked != NULL)
+		*looked = paper;
 	store::EnsureIndex(file);
 	status = store::WriteReference(node, paper, overwrite);
 	if (status != B_OK) {

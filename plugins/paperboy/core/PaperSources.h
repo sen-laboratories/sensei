@@ -72,4 +72,10 @@ bool ParseCrossrefWorks(const std::string& json, std::vector<CrossrefWork>* work
  */
 int BestCrossrefMatch(const std::vector<CrossrefWork>& works, const std::string& title, const std::vector<std::string>& families, int year, double minTitleSimilarity = 0.85);
 
+/**
+ * @brief The page that says what a paper is (its abstract and other data), not the file itself: the page of the DOI, else the abstract at arXiv, else a landing page that is not the
+ * PDF, else the page of the work at OpenAlex. "" if there is none.
+ */
+std::string SourcePage(const Paper& paper);
+
 }	// namespace paperboy

@@ -97,7 +97,14 @@ CitedWorks(const ParsedReferences& parsed, size_t maxWorks)
 		place.marker = citation.marker;
 		place.page = citation.page;
 		place.pinpoint = citation.pinpoint;
-		works[work->second].places.push_back(place);
+		// a work that is named again with the same pinpoint (or none) is the same citation: nothing would tell the two apart
+		bool known = false;
+		for (const CitationPlace& other : works[work->second].places) {
+			known = known || (other.pinpoint.pageStart == place.pinpoint.pageStart && other.pinpoint.pageEnd == place.pinpoint.pageEnd
+				&& other.pinpoint.section == place.pinpoint.section);
+		}
+		if (!known)
+			works[work->second].places.push_back(place);
 	}
 
 	// a work that the text never names is still cited: one place, with the number of the list if it has one

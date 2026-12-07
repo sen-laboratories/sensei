@@ -4,6 +4,7 @@
  */
 
 #include "App.h"
+#include "../../common/Myself.h"
 #include "../../common/Notice.h"
 #include "../../common/OpenTarget.h"
 #include "../../common/RelationTarget.h"
@@ -62,6 +63,7 @@ ReadSettings(paperboy::Settings* settings)
 	const char* email = getenv(kEmailVariable);
 	if (email != NULL && paperboy::LooksLikeEmail(email))
 		settings->email = email;
+
 }
 
 /** what a command line run of --resolve found: the items that the server would get */
@@ -119,6 +121,12 @@ App::_ReloadSettings()
 	const sen::plugins::SharedSettings shared = sen::plugins::LoadSharedSettings();
 	fSettings.choose = shared.askIfSeveral;
 	fSettings.maxAuthors = shared.maxEntities;
+	// without an address of its own: that of the user's own contact
+	if (fSettings.email.empty()) {
+		const std::string mine = sensei::EmailOf(shared.myself.String());
+		if (paperboy::LooksLikeEmail(mine))
+			fSettings.email = mine;
+	}
 }
 
 
@@ -339,9 +347,22 @@ App::RefsReceived(BMessage* message)
 void
 App::_OpenCited(const entry_ref& target, int32 page)
 {
-	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one, or for any other target, as a double click would
-	if (paperboy::store::IsReference(target) && paperboy::work::OpenCited(target, page) == B_OK)
-		return;
+	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one an open access copy is fetched. Else, and for any other
+	// target, it is opened as a double click would
+	if (paperboy::store::IsReference(target)) {
+		if (paperboy::work::OpenCited(target, page) == B_OK)
+			return;
+		if (fNotify)
+			sensei::NotifyStarted("SEN Paperboy", "Fetching the cited paper", target.name);
+		entry_ref file;
+		const status_t status = _Service()->FetchPublication(target, &file);
+		if (fNotify)
+			_Notify(status == B_OK ? file : target, status, _Service()->SummaryTitle(), _Service()->Summary());
+		else
+			std::cout << _Service()->Summary() << std::endl;
+		if (status == B_OK && paperboy::work::OpenAt(file, page) == B_OK)
+			return;
+	}
 	sensei::OpenTarget(target);
 }
 

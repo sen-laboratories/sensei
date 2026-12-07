@@ -10,18 +10,12 @@
 #include <File.h>
 #include <FindDirectory.h>
 #include <Path.h>
-#include <Query.h>
-#include <String.h>
-#include <Volume.h>
-#include <VolumeRoster.h>
 
-#include <algorithm>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include <sen/SenMessagePath.h>
-#include <sen/SenOntoPeople.h>
 
 #include "../../common/SettingsText.h"
 #include "core/CalendarFacts.h"
@@ -74,41 +68,6 @@ WriteKeys(const std::vector<std::pair<std::string, std::string>>& keys)
 	return result;
 }
 
-/** the people that SEN knows, as `Name <address>` (or the name): the values of the list that follows the field "Myself" */
-std::vector<std::string>
-PeopleValues()
-{
-	std::vector<std::string> values;
-	BVolumeRoster roster;
-	BVolume volume;
-	while (roster.GetNextVolume(&volume) == B_OK && values.size() < 2000) {
-		if (!volume.KnowsQuery())
-			continue;
-		BQuery query;
-		query.SetVolume(&volume);
-		query.PushAttr("BEOS:TYPE");
-		query.PushString(sen::onto::people::mime::kPerson);
-		query.PushOp(B_EQ);
-		if (query.Fetch() != B_OK)
-			continue;
-		BEntry entry;
-		while (query.GetNextEntry(&entry) == B_OK && values.size() < 2000) {
-			char name[B_FILE_NAME_LENGTH];
-			if (entry.GetName(name) != B_OK)
-				continue;
-			BNode node(&entry);
-			BString mbox;
-			std::string text = name;
-			if (node.ReadAttrString(sen::onto::people::attr::kMbox, &mbox) == B_OK && !mbox.IsEmpty())
-				text += std::string(" <") + mbox.String() + ">";
-			values.push_back(text);
-		}
-	}
-	std::sort(values.begin(), values.end());
-	values.erase(std::unique(values.begin(), values.end()), values.end());
-	return values;
-}
-
 void
 ToMessage(const Settings& s, BMessage* message)
 {
@@ -116,7 +75,6 @@ ToMessage(const Settings& s, BMessage* message)
 	message->AddBool("rename", s.rename);
 	message->AddString("rename_pattern", s.renamePattern.c_str());
 	message->AddBool("description", s.description);
-	message->AddString("myself", s.myself.c_str());
 }
 
 }	// namespace
@@ -158,18 +116,6 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	description.AddString(form::kAttrHelp, "The description of the event is written as Markdown, with its links and formatting, to a file with the name of the event beside it.");
 	description.AddInt32(form::kAttrOrder, order++);
 	schema->AddMessage("description", &description);
-
-	// who the user is: the people that SEN knows are listed, and what is typed filters the list; a name and an address that is none of them is fine (Name <address>)
-	BMessage myself;
-	myself.AddString(form::kAttrLabel, "Myself");
-	myself.AddString(form::kAttrHelp, "Who you are, as Name <address>: choose a person or type it. The attendee that is you is told in the relation Attendee.");
-	myself.AddString(form::kAttrKind, form::kKindPopup);
-	for (const std::string& person : PeopleValues())
-		myself.AddString(form::kAttrChoices, person.c_str());
-	myself.AddBool(form::kAttrAllowCustom, true);
-	myself.AddBool(form::kAttrAllowMultiple, false);
-	myself.AddInt32(form::kAttrOrder, order++);
-	schema->AddMessage("myself", &myself);
 }
 
 

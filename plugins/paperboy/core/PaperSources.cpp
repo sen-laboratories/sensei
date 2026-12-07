@@ -537,4 +537,20 @@ BestCrossrefMatch(const std::vector<CrossrefWork>& works, const std::string& tit
 	return tie ? -1 : best;
 }
 
+
+std::string
+SourcePage(const Paper& paper)
+{
+	if (!paper.doi.empty())
+		return "https://doi.org/" + paper.doi;
+	if (!paper.arxivId.empty())
+		return "https://arxiv.org/abs/" + paper.arxivId;
+	for (const Location& location : paper.locations) {
+		const std::string& page = location.landingUrl;
+		if (!page.empty() && page != location.pdfUrl && !(page.size() > 4 && Lower(page.substr(page.size() - 4)) == ".pdf"))
+			return page;
+	}
+	return paper.openAlexId.empty() ? std::string() : "https://openalex.org/" + paper.openAlexId;
+}
+
 }	// namespace paperboy

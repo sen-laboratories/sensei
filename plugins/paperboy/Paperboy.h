@@ -40,7 +40,14 @@ public:
 	 * Enriches a Reference (the work, no file of a paper): what it knows of the work is looked up (by its DOI, else by its arXiv id, else by what its citation or title and authors say, at Crossref:
 	 * only a work that is the same by title, year and first author), and the data of the work is written into it. Nothing is guessed.
 	 */
-	status_t					EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite);
+	status_t					EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite, paperboy::Paper* looked = NULL);
+	/**
+	 * Fetches an open access copy of the work of a Reference (a citation was opened and no file of the work is here): the work is looked up as EnrichReference() does, else by its title, the
+	 * PDF of the best open access location that answers with one is saved into `Publications` of the Library of the current context, gets the metadata of the paper and is related to the
+	 * Reference. The hosts of the copies are not told the e-mail address of the settings.
+	 * @return B_OK, B_ENTRY_NOT_FOUND if no free copy is known or none could be downloaded (Summary() says which), another error
+	 */
+	status_t					FetchPublication(const entry_ref& reference, entry_ref* file);
 	/** @param self contained relations are wanted: a paper has none, the reply stays empty */
 	status_t					Extract(const entry_ref& file, bool self, BMessage* reply);
 
@@ -95,6 +102,8 @@ private:
 	 */
 	status_t					_FindElsewhere(const DocumentFacts& facts, bool factsRead, const std::vector<std::string>& arxivIds, paperboy::Paper* found,
 									const char** how);
+	/** The work of a Reference that has no id, by its title (OpenAlex, then the other sources); a work of another year (more than one off) is not it. What is found is written into the Reference. */
+	status_t					_FindWorkByTitle(const entry_ref& reference, paperboy::Paper* paper);
 	/** The user says which of several papers is the one (a window), -1 if none was chosen. */
 	int32						_AskWhich(const std::vector<sen::Candidate>& candidates);
 	/** The works that the paper of a file cites, as OpenAlex has them (what the file stored, else asked), for a document whose reference list cannot be read. */

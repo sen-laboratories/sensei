@@ -18,7 +18,7 @@
  */
 namespace paperboy {
 
-/** One place in the citing paper that cites the work. */
+/** One way in which the citing paper cites the work: places that name it with the same pinpoint (or none) are one. */
 struct CitationPlace {
 	std::string marker;							///< "[12]", "Vaswani et al. 2017"; "" if the list is not numbered and the text never names the entry
 	int page = 0;								///< the page of the citing paper (1-based), 0 if unknown

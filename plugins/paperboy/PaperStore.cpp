@@ -31,6 +31,7 @@
 #include "PaperDoi.h"
 #include "PaperKeys.h"
 #include "PaperReferences.h"
+#include "PaperSources.h"
 #include "PaperTerms.h"
 
 namespace paperboy {
@@ -289,8 +290,7 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 
 	// access: replaced on every run
 	const Location* best = paper.BestLocation();
-	std::string doiUrl = paper.doi.empty() ? "" : "https://doi.org/" + paper.doi;
-	Replace(node, attr::kUrl, best != NULL && !best->landingUrl.empty() ? best->landingUrl : doiUrl);
+	Replace(node, attr::kUrl, SourcePage(paper));
 	Replace(node, attr::kContentUrl, best != NULL ? best->pdfUrl : "");
 	Replace(node, attr::kOaStatus, paper.oaStatus.empty() && paper.fromOpenAlex ? "closed" : paper.oaStatus);
 	if (paper.locations.empty())

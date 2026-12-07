@@ -16,10 +16,15 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
+
+#include <fs_attr.h>
+
 #include <sen/Sen.h>
 #include <sen/SenMessages.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPapers.h>
+#include <sen/SenTrash.h>
 #include <spdlog/spdlog.h>
 
 #include "../../common/EntityFile.h"
@@ -85,20 +90,59 @@ PreferredPublication(const std::vector<entry_ref>& publications)
 }
 
 
-status_t
-OpenCited(const entry_ref& reference, int32 citedPage)
+std::vector<entry_ref>
+PublicationsOf(const entry_ref& reference)
 {
 	BNode node(&reference);
 	if (node.InitCheck() != B_OK)
-		return B_ENTRY_NOT_FOUND;
+		return std::vector<entry_ref>();
 	BString arxivId;
 	node.ReadAttrString(attr::kArxivId, &arxivId);
-	const std::vector<entry_ref> publications = store::FindPublications(store::StoredDoi(node), arxivId.String(), reference);
+	std::vector<entry_ref> publications = store::FindPublications(store::StoredDoi(node), arxivId.String(), reference);
+
+	// the relation of the Reference lists them by their ids
+	BString attribute(sen::onto::papers::mime::kPublication);
+	attribute.RemoveFirst("relation/");
+	attribute.Prepend(sen::attr::kRelationPrefix);
+	attr_info info;
+	if (node.GetAttrInfo(attribute.String(), &info) != B_OK || info.size <= 0)
+		return publications;
+	std::vector<char> buffer(info.size);
+	BMessage relations;
+	if (node.ReadAttr(attribute.String(), info.type, 0, buffer.data(), info.size) != info.size || relations.Unflatten(buffer.data()) != B_OK)
+		return publications;
+
+	BMessenger server(sen::kServerSignature);
+	char* targetId;
+	type_code type;
+	for (int32 index = 0; relations.GetInfo(B_MESSAGE_TYPE, index, &targetId, &type) == B_OK; index++) {
+		BMessage ask(sen::cmd::kQueryRefForId), answer;
+		ask.AddString(sen::attr::kId, targetId);
+		entry_ref file;
+		if (AskServer(server, &ask, &answer) != B_OK || answer.FindRef("ref", &file) != B_OK || !BEntry(&file).Exists()
+				|| sen::trash::IsInTrash(file) || store::IsReference(file))
+			continue;
+		if (std::find(publications.begin(), publications.end(), file) == publications.end())
+			publications.push_back(file);
+	}
+	return publications;
+}
+
+
+status_t
+OpenCited(const entry_ref& reference, int32 citedPage)
+{
+	const std::vector<entry_ref> publications = PublicationsOf(reference);
 	const int best = PreferredPublication(publications);
 	if (best < 0)
 		return B_ENTRY_NOT_FOUND;
-	const entry_ref& file = publications[best];
+	return OpenAt(publications[best], citedPage);
+}
 
+
+status_t
+OpenAt(const entry_ref& file, int32 citedPage)
+{
 	int page = 0;
 	if (citedPage > 0) {
 		BEntry entry(&file);

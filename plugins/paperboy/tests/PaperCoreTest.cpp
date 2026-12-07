@@ -1182,6 +1182,28 @@ TestIntents()
 
 
 static void
+TestSourcePage()
+{
+	Paper paper;
+	CHECK_EQ(SourcePage(paper), "");
+	paper.openAlexId = "W1";
+	Location pdf;
+	pdf.landingUrl = pdf.pdfUrl = "https://ceur-ws.org/Vol-1/paper1.pdf";
+	paper.locations.push_back(pdf);
+	// a landing page that is the file itself is no page about the paper
+	CHECK_EQ(SourcePage(paper), "https://openalex.org/W1");
+	Location page;
+	page.landingUrl = "https://repository.example.org/item/7";
+	paper.locations.push_back(page);
+	CHECK_EQ(SourcePage(paper), "https://repository.example.org/item/7");
+	paper.arxivId = "1706.03762";
+	CHECK_EQ(SourcePage(paper), "https://arxiv.org/abs/1706.03762");
+	paper.doi = "10.1/x";
+	CHECK_EQ(SourcePage(paper), "https://doi.org/10.1/x");
+}
+
+
+void
 TestCitedWorks()
 {
 	using namespace paperboy;
@@ -1193,6 +1215,9 @@ TestCitedWorks()
 	CHECK_EQ(WorkKey(ParseReferenceEntry("DOE, J.  (2019).  A  Title. Journal 1, 2-3.")), hashed);
 	CHECK(WorkKey(ParseReferenceEntry("Doe, J. (2020). A title. Journal 1, 2-3.")) != hashed);
 	CHECK_EQ(WorkLabel(ParseReferenceEntry("Doe, J. (2019). A title. Journal 1, 2-3.")), "A title (Doe 2019)");
+	// a title ends before the proceedings or the preprint server that follow it after a comma
+	CHECK_EQ(ParseReferenceEntry("S. Doe, K. Roe, Glyphs for AI systems, in: F. Lorig (Eds.), Frontiers, IOS Press, 2024.").title, "Glyphs for AI systems");
+	CHECK_EQ(ParseReferenceEntry("S. Bader, P. Hitzler, A structured survey, CoRR abs/cs/0511042 (2005).").title, "A structured survey");
 
 	auto ieee = ParseReferences(Pages(ReadFixture("refs-ieee.txt")));
 	auto works = CitedWorks(ieee);
@@ -1209,6 +1234,9 @@ TestCitedWorks()
 	CHECK(vworks.size() == 5);
 	// the cap
 	CHECK(CitedWorks(ieee, 2).size() == 2);
+	// a work that is named again without a new pinpoint is one citation
+	auto again = CitedWorks(ParseReferences(Pages("Text [1] and [1] and [1, p. 3] and [1, p. 3].\n\fReferences\n[1] Doe, J. (2019). Same. doi:10.1/x\n[2] Roe, K. (2018). Other. doi:10.1/y\n[3] Poe, E. (2017). Third. doi:10.1/z\n")));
+	CHECK(again.size() == 3 && again[0].places.size() == 2);
 	// a work that the list has twice is one work
 	auto twice = ParseReferences(Pages("Text [1].\n\fReferences\n[1] Doe, J. (2019). Same. doi:10.1/x\n[2] Doe, J. (2019). Same. doi:10.1/x\n[3] Roe, K. (2018). Other. doi:10.1/y\n"));
 	auto tworks = CitedWorks(twice);
@@ -1346,6 +1374,7 @@ main(int argc, char** argv)
 	TestReferenceEntries();
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
+	TestSourcePage();
 	TestCitedWorks();
 	TestIntents();
 	TestCrossref();

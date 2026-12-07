@@ -39,6 +39,12 @@ status_t RelatePublication(const entry_ref& file, const entry_ref& reference, co
 /** The stage of the version that a paper that was found is, as far as the sources tell: a preprint (arXiv, the type of OpenAlex) is one; else "". */
 std::string VersionStageOf(const Paper& paper);
 
+/** The files that are publications of the work of a Reference: those that have its DOI or arXiv id, and those that are related to it (a work without ids). */
+std::vector<entry_ref> PublicationsOf(const entry_ref& reference);
+
+/** Opens a publication at the page of the cited work (see OpenCited()). */
+status_t OpenAt(const entry_ref& file, int32 citedPage);
+
 /**
  * Opens a cited work at the place that a citation names: the publication of the Reference that is best to read (the version of record or the accepted manuscript before a preprint; among
  * equals the first that is found) in the viewer, at the page of the cited work (`schema:pageStart` of the citation, a printed page number, turned into a page of the file with its page labels).
@@ -46,7 +52,7 @@ std::string VersionStageOf(const Paper& paper);
  *
  * @param reference the Reference (the target of the citation)
  * @param citedPage the page of the cited work that the citation names, 0 if it names none (the first page is shown then)
- * @return B_OK, B_ENTRY_NOT_FOUND if no file of the work is known (the caller opens the Reference itself, in Shoji)
+ * @return B_OK, B_ENTRY_NOT_FOUND if no file of the work is known (the caller fetches one, or opens the Reference itself, in Shoji)
  */
 status_t OpenCited(const entry_ref& reference, int32 citedPage);
 

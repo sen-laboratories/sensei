@@ -27,6 +27,8 @@
 
 #include "core/IcsText.h"
 #include "../../common/Notice.h"
+#include <sen/SenPluginSettings.h>
+
 #include "../../common/OpenTarget.h"
 #include "../../common/RelationTarget.h"
 
@@ -45,7 +47,8 @@ App::App()
 	fOptions.rename = settings.rename;
 	fOptions.namePattern = settings.renamePattern;
 	fOptions.description = settings.description;
-	fOptions.myself = settings.myself;
+	// who the user is: the field Myself that all plugins share
+	fOptions.myself = sen::plugins::LoadSharedSettings().myself.String();
 }
 
 

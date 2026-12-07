@@ -39,7 +39,7 @@ struct Field {
 };
 
 const Field kFields[] = {
-	{"email", kText, "E-mail address", "Unpaywall and OpenAlex ask who you are. Unpaywall needs an address."},
+	{"email", kText, "E-mail address", "Unpaywall and OpenAlex ask who you are. Unpaywall needs an address. Empty: that of your own contact (Myself)."},
 	{"api_key", kText, "OpenAlex key", "Free, from openalex.org/settings/api. Without one all requests share a small daily budget."},
 	{"unpaywall", kBool, "Ask Unpaywall for the open access status", "Needs an address; else the data of OpenAlex is used."},
 	{"title_search", kBool, "Look a paper up by its title if there is no DOI", ""},

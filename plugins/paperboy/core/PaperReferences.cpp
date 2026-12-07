@@ -868,11 +868,18 @@ RemoveBackReferences(std::string text)
 	return Trim(text);
 }
 
-/** a title without the month that stood before the year, and without punctuation at its ends */
+/** a title without what a list in the style of Elsevier runs on with after a comma (the proceedings, the preprint server), without the month that stood before the year, and
+ * without punctuation at its ends */
 std::string
 TrimTitle(const std::string& text)
 {
-	std::string title = TrimPunctuation(text);
+	size_t cut = text.size();
+	for (const char* venue : {", in:", ", In:", ", CoRR"}) {
+		const size_t found = text.find(venue);
+		if (found != std::string::npos && found > 0 && found < cut)
+			cut = found;
+	}
+	std::string title = TrimPunctuation(text.substr(0, cut));
 	while (!title.empty() && (title.back() == '(' || title.back() == '[' || title.back() == ' '))
 		title.pop_back();
 	static const char* const months[] = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "january", "february", "march", "april", "june",
