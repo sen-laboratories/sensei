@@ -195,8 +195,9 @@ status_t App::MapRelationPropertiesToArguments(const BMessage *inputMessage, BMe
 
         // the title of the item (of the outline) is looked for on the page and marked there, so that the user sees which
         // heading the relation is about when the page has several; without the words found, Toji just shows the page
+        // (the label that says what the relation is, "references", is no title: it is not looked for)
         const char* title = inputMessage->GetString(sen::attr::kRelationLabel, "");
-        if (strlen(title) > 0) {
+        if (strlen(title) > 0 && strcmp(title, "references") != 0 && strcmp(title, "referenced by") != 0) {
             BMessage words;
             words.AddString("type", "oa:TextQuoteSelector");
             words.AddString("oa:exact", title);
