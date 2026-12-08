@@ -26,6 +26,7 @@
 
 #include <sen/SenAttributes.h>
 #include <sen/Sen.h>
+#include <sen/SenLibrary.h>
 #include <sen/SenMessages.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPapers.h>
@@ -78,17 +79,42 @@ IsPreprint(const entry_ref& file)
 	return doi.compare(0, 15, "10.48550/arxiv.") == 0;
 }
 
+constexpr char kPublicationsFolder[] = "Publications";
+constexpr char kBookmarkType[] = "application/x-vnd.Be-bookmark";
+constexpr char kBookmarkAddress[] = "META:url";
+constexpr char kBookmarkTitle[] = "META:title";
+
+bool
+IsBookmark(const entry_ref& file)
+{
+	BNode node(&file);
+	char type[B_MIME_TYPE_LENGTH];
+	return node.InitCheck() == B_OK && BNodeInfo(&node).GetType(type) == B_OK && strcasecmp(type, kBookmarkType) == 0;
+}
+
+/** the address that a bookmark points to, empty for any other file */
+std::string
+BookmarkAddress(const entry_ref& file)
+{
+	BNode node(&file);
+	BString address;
+	if (!IsBookmark(file) || node.ReadAttrString(kBookmarkAddress, &address) != B_OK)
+		return std::string();
+	return address.String();
+}
+
 }	// namespace
 
 
 int
 PreferredPublication(const std::vector<entry_ref>& publications)
 {
-	int best = publications.empty() ? -1 : 0;
+	int best = -1, bestRank = 3;
 	for (size_t index = 0; index < publications.size(); index++) {
-		if (!IsPreprint(publications[index])) {
+		const int rank = IsBookmark(publications[index]) ? 2 : IsPreprint(publications[index]) ? 1 : 0;
+		if (rank < bestRank) {
 			best = static_cast<int>(index);
-			break;
+			bestRank = rank;
 		}
 	}
 	return best;
@@ -171,6 +197,72 @@ OpenAt(const entry_ref& file, int32 citedPage)
 		spdlog::warn("the navigator for places in documents did not start ({}): the file is opened without the place", strerror(started));
 	}
 	return sensei::OpenTarget(file);
+}
+
+
+status_t
+PublicationsFolder(BDirectory* folder)
+{
+	entry_ref library;
+	status_t status = sen::library::FolderFor(NULL, &library);
+	BDirectory root;
+	if (status == B_OK)
+		status = root.SetTo(&library);
+	if (status == B_OK) {
+		status = root.CreateDirectory(kPublicationsFolder, folder);
+		if (status == B_FILE_EXISTS)
+			status = folder->SetTo(&root, kPublicationsFolder);
+	}
+	return status;
+}
+
+
+std::string
+PublicationName(const std::string& title)
+{
+	std::string name = TruncateUtf8(SqueezeBlanks(title), 120);
+	std::replace(name.begin(), name.end(), '/', '-');
+	return name;
+}
+
+
+status_t
+KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title)
+{
+	if (address.empty())
+		return B_BAD_VALUE;
+	for (const entry_ref& publication : PublicationsOf(reference)) {
+		if (BookmarkAddress(publication) == address)
+			return B_OK;
+	}
+
+	BDirectory folder;
+	status_t status = PublicationsFolder(&folder);
+	if (status != B_OK)
+		return status;
+	const std::string name = PublicationName(title.empty() ? std::string(reference.name) : title);
+	std::string fileName = name;
+	entry_ref bookmark;
+	// (the bookmark of the same page, made for another citation of it, serves this work too; another page of the same title gets a number)
+	for (int number = 2; folder.Contains(fileName.c_str()); number++) {
+		if (BEntry(&folder, fileName.c_str()).GetRef(&bookmark) == B_OK && BookmarkAddress(bookmark) == address)
+			return RelatePublication(bookmark, reference, std::string());
+		fileName = name + " (" + std::to_string(number) + ")";
+	}
+
+	BFile file;
+	status = folder.CreateFile(fileName.c_str(), &file, true);
+	if (status != B_OK)
+		return status;
+	BNodeInfo(&file).SetType(kBookmarkType);
+	file.WriteAttr(kBookmarkAddress, B_STRING_TYPE, 0, address.c_str(), address.size() + 1);
+	file.WriteAttr(kBookmarkTitle, B_STRING_TYPE, 0, title.c_str(), title.size() + 1);
+	file.Sync();
+	status = BEntry(&folder, fileName.c_str()).GetRef(&bookmark);
+	if (status != B_OK)
+		return status;
+	spdlog::info("bookmark {} for {}", fileName, reference.name);
+	return RelatePublication(bookmark, reference, std::string());
 }
 
 
@@ -382,6 +474,10 @@ StoreAbstract(const entry_ref& work, const std::string& abstract, const std::str
 			return B_IO_ERROR;
 	}
 	BNodeInfo(&file).SetType("text/markdown");
+	// (what it is, besides being Markdown; a type that someone gave it stays)
+	BString semantic;
+	if (file.ReadAttrString(sen::attr::kType, &semantic) != B_OK || semantic.IsEmpty())
+		file.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, sen::onto::papers::mime::kAbstract, strlen(sen::onto::papers::mime::kAbstract) + 1);
 	if (!tag.empty())
 		file.WriteAttr(attr::kLanguage, B_STRING_TYPE, 0, tag.c_str(), tag.size() + 1);
 	file.Sync();

@@ -23,6 +23,17 @@ struct Settings {
 	bool unpaywall = true;
 	/** The key of OpenAlex (free, https://openalex.org/settings/api): without one all requests of an address share a small daily budget. */
 	std::string apiKey;
+	/**
+	 * The web search for a cited work that no index knows and whose citation gives no address (Context.dev, Marginalia): each provider has a switch and a key, and with both off nothing is
+	 * searched. The title and the family name of the first author are sent to it. Context.dev answers without a key (limited); Marginalia requires one (`public` is its shared key).
+	 */
+	bool contextDev = false;
+	std::string contextDevKey;
+	bool marginalia = false;
+	std::string marginaliaKey;
+	/** whether a provider is asked: switched on, and with a key if it requires one */
+	bool AsksContextDev() const { return contextDev; }
+	bool AsksMarginalia() const { return marginalia && !marginaliaKey.empty(); }
 	/** rename the file after the title once it was enriched: papers come with names that say nothing (the numbers of a conference) */
 	bool rename = true;
 	std::string renamePattern = kDefaultNamePattern;
@@ -46,6 +57,7 @@ struct Settings {
 	 * The authors of an enriched paper become people (files next to the paper, with the Authorship relation): "all" of the first `maxAuthors`, "orcid" only those that
 	 * OpenAlex gives an ORCID iD (they are then looked up at ORCID and Wikidata: biography, homepage, employer and a photo), "no" none.
 	 */
+	std::string download = "ask";	///< a free copy of a cited paper that is opened: ask, always or never (never: only its link is kept with the Reference)
 	std::string authors = "all";
 	/**
 	 * The institutions of the authors become institutions (files, with the ROR id), and the person is affiliated with them: those that the paper names for the author and the current

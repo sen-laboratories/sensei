@@ -145,6 +145,22 @@ int main(int argc, char** argv)
 	CHECK(strcmp(authors.GetString(form::kAttrKind, ""), form::kKindChoice) == 0);
 	BMessage key;
 	CHECK(schema.FindMessage("api_key", &key) == B_OK && strcmp(key.GetString(form::kAttrKind, ""), form::kKindSecret) == 0);
+	// the services with a key: whether it is optional is said, only a required one holds its switch back, and each has a link button to its sign-up
+	BMessage context, marginalia, button;
+	CHECK(schema.FindMessage("context_dev", &context) == B_OK && strstr(context.GetString(form::kAttrLabel, ""), "optional") != NULL && !context.HasString(form::kAttrEnabledWhen));
+	CHECK(schema.FindMessage("marginalia", &marginalia) == B_OK && strstr(marginalia.GetString(form::kAttrLabel, ""), "required") != NULL
+		&& strcmp(marginalia.GetString(form::kAttrEnabledWhen, ""), "marginalia_key!=|marginalia=true") == 0);
+	CHECK(schema.FindMessage("marginalia_key_get", &button) == B_OK && strncmp(button.GetString(form::kAttrLink, ""), "https://", 8) == 0
+		&& strcmp(button.GetString(form::kAttrBeside, ""), "marginalia_key") == 0);
+	CHECK(!settings.GetBool("context_dev", true) && !settings.GetBool("marginalia", true));
+	BMessage download;
+	CHECK(strcmp(settings.GetString("download", ""), "ask") == 0);
+	CHECK(schema.FindMessage("download", &download) == B_OK && strcmp(download.GetString(form::kAttrKind, ""), form::kKindChoice) == 0
+		&& strcmp(download.GetString(form::kAttrGroup, ""), "Citations") == 0);
+	// every setting is in a box
+	BMessage localOnly;
+	CHECK(strcmp(context.GetString(form::kAttrGroup, ""), marginalia.GetString(form::kAttrGroup, "x")) == 0);
+	CHECK(schema.FindMessage("local_only", &localOnly) == B_OK && strcmp(localOnly.GetString(form::kAttrGroup, ""), "Citations") == 0);
 
 	// a change: stored in the file, the comment and the other lines stay, the answer has the settings as they are
 	BMessage change;

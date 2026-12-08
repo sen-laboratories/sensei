@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 
 #include <Directory.h>
@@ -39,10 +40,13 @@
 #include "PaperClasses.h"
 #include "PaperCitationItems.h"
 #include "PaperDoi.h"
+#include "PaperDownloadDialog.h"
 #include "PaperIntents.h"
 #include "PaperJson.h"
 #include "PaperKeys.h"
 #include "PaperName.h"
+#include "PaperReferences.h"
+#include "PaperSearch.h"
 #include "PaperSources.h"
 #include "PaperStore.h"
 #include "PaperString.h"
@@ -56,7 +60,6 @@ using namespace paperboy;
 namespace {
 
 /** the folder of a Library where the files of publications are */
-constexpr char kPublicationsFolder[] = "Publications";
 
 /** the references of one paper that are looked up: the citations of a handbook can number thousands */
 constexpr size_t kMaxReferences = 300;
@@ -67,6 +70,8 @@ constexpr size_t kMaxCitedWorks = 1000;
 constexpr size_t kMaxSearchTitleLength = 250;
 /** a hit of the title search must be this like the title of the document */
 constexpr double kMinTitleSimilarity = 0.85;
+/** pages of a web search that are read */
+constexpr size_t kMaxWebCandidates = 5;
 /** DOIs from the pages after the first one: only the first few, they are most likely cited papers */
 constexpr size_t kMaxLaterDois = 2;
 
@@ -311,14 +316,185 @@ Paperboy::_FindByTitle(const DocumentFacts& facts, Reference* chosen)
 
 
 int32
-Paperboy::_AskWhich(const std::vector<sen::Candidate>& candidates)
+Paperboy::_AskWhich(const std::vector<sen::Candidate>& candidates, const char* title, const char* prompt)
 {
-	BBitmap* logo = NULL;
-	app_info info;
-	if (be_app != NULL && be_app->GetAppInfo(&info) == B_OK)
-		logo = sen::LoadPluginLogo(info.signature);
+	return sen::ChooseCandidate(title, prompt, candidates, _Logo());
+}
 
-	return sen::ChooseCandidate("Choose a paper", "Several papers have this title. Which one is it?", candidates, logo);
+
+BBitmap*
+Paperboy::_Logo()
+{
+	app_info info;
+	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK)
+		return NULL;
+	return sen::LoadPluginLogo(info.signature);
+}
+
+
+status_t
+Paperboy::_SearchWeb(const std::string& title, const std::vector<std::string>& families, int year, Paper* paper, WebPage* page, std::string* providers,
+	std::string* problems)
+{
+	// (the family name: the last word of how the first author is written)
+	std::string family = families.empty() ? "" : families.front();
+	if (const size_t blank = family.rfind(' '); blank != std::string::npos)
+		family.erase(0, blank + 1);
+
+	// the search is asked without the address of the user
+	HttpClient web(UserAgent(""));
+	HttpOptions options;
+	options.maxAttempts = 1;
+	options.networkRetries = 1;
+
+	std::vector<SearchHit> hits;
+	auto take = [&](const char* provider, status_t status, const std::string& body) {
+		if (status == B_NOT_ALLOWED) {
+			*problems += std::string(" ") + provider + " refused the key.";
+		} else if (status == B_BUSY) {
+			*problems += std::string(" ") + provider + " has no requests left for now.";
+		} else if (status != B_OK) {
+			*problems += std::string(" ") + provider + " did not answer (" + strerror(status) + ").";
+		} else {
+			const std::vector<SearchHit> found = ParseSearchHits(body, provider);
+			spdlog::info("{}: {} hits for '{}'", provider, found.size(), title);
+			hits.insert(hits.end(), found.begin(), found.end());
+		}
+	};
+	if (fSettings.AsksContextDev()) {
+		HttpOptions search = options;
+		const std::string request = ContextDevSearchBody(title, family);
+		search.post = &request;
+		if (!fSettings.contextDevKey.empty()) {
+			search.keyHeader = "Authorization";
+			search.key = "Bearer " + fSettings.contextDevKey;
+		}
+		std::string body;
+		const status_t status = web.Get(kContextDevSearchUrl, &body, search);
+		take(kContextDev, status, body);
+	}
+	if (fSettings.AsksMarginalia()) {
+		HttpOptions search = options;
+		search.keyHeader = "API-Key";
+		search.key = fSettings.marginaliaKey;
+		std::string body;
+		const status_t status = web.Get(MarginaliaSearchUrl(title, family), &body, search);
+		take(kMarginalia, status, body);
+	}
+
+	// only what has the cited title; the same page from both is one
+	std::vector<SearchHit> titled;
+	std::map<std::string, size_t> known;
+	for (const SearchHit& hit : hits) {
+		if (!HitHasTitle(hit.title, title))
+			continue;
+		const auto [at, added] = known.insert({AddressKey(hit.url), titled.size()});
+		if (added)
+			titled.push_back(hit);
+		else if (titled[at->second].provider.find(hit.provider) == std::string::npos)
+			titled[at->second].provider += ", " + hit.provider;
+	}
+	spdlog::info("{} of {} hits have the title", titled.size(), hits.size());
+
+	// a hit that is an identifier is the paper itself, if its author is the cited one
+	for (const SearchHit& hit : titled) {
+		if (!IsIdentifierAddress(hit.url))
+			continue;
+		std::vector<std::string> dois = FindDois(hit.url);
+		if (dois.empty() && HostOf(hit.url) == "arxiv.org") {
+			const std::vector<std::string> ids = FindArxivIds("arXiv:" + hit.url.substr(hit.url.rfind('/') + 1));
+			if (!ids.empty())
+				dois.push_back(ArxivDoi(ids.front()));
+		}
+		Paper found;
+		if (dois.empty() || _LookUp(dois.front(), &found, true) != B_OK)
+			continue;
+		std::vector<std::string> authors;
+		for (const Author& author : found.authors)
+			authors.push_back(author.name);
+		if (NamesAuthor(family, authors)) {
+			*paper = found;
+			*providers = hit.provider;
+			return B_OK;
+		}
+	}
+
+	// the pages themselves: what they say of themselves has to fit
+	HttpOptions html;
+	html.accept = "text/html";
+	html.maxAttempts = 1;
+	html.networkRetries = 0;
+	std::vector<WebCandidate> candidates;
+	std::set<std::string> pages;
+	for (size_t rank = 0; rank < titled.size() && candidates.size() < kMaxWebCandidates; rank++) {
+		const SearchHit& hit = titled[rank];
+		if (IsIdentifierAddress(hit.url))
+			continue;
+		std::string body;
+		const status_t status = web.Get(hit.url, &body, html);
+		if (status != B_OK) {
+			spdlog::info("{} could not be read: {}", hit.url, strerror(status));
+			continue;
+		}
+		WebCandidate candidate;
+		candidate.page = ParseWebPage(body, hit.url);
+		if (candidate.page.title.empty() || !PageIsOf(candidate.page, title) || !pages.insert(AddressKey(candidate.page.url)).second)
+			continue;
+		const int pageYear = atoi(candidate.page.date.c_str());
+		if (year > 0 && pageYear > 0 && std::abs(pageYear - year) > 1)
+			continue;
+		std::vector<std::string> texts = candidate.page.authors;
+		texts.insert(texts.end(), {candidate.page.description, hit.title, hit.snippet});
+		candidate.namesAuthor = NamesAuthor(family, texts);
+		candidate.providers = hit.provider;
+		candidate.rank = (int) rank;
+		candidates.push_back(candidate);
+	}
+	if (candidates.empty())
+		return B_ENTRY_NOT_FOUND;
+
+	auto chosen = [&](const WebCandidate& candidate) {
+		*page = candidate.page;
+		*providers = candidate.providers;
+		return B_OK;
+	};
+	if (candidates.size() == 1 && candidates.front().namesAuthor)
+		return chosen(candidates.front());
+
+	// several: the Wayback Machine says which was there first (only the addresses of the hits are sent to it)
+	if (candidates.size() > 1) {
+		for (WebCandidate& candidate : candidates) {
+			std::string body;
+			if (web.Get(WaybackFirstCaptureUrl(candidate.page.url), &body, options) == B_OK)
+				candidate.captured = ParseFirstCapture(body);
+		}
+		OrderCandidates(&candidates, year);
+	}
+	for (const WebCandidate& candidate : candidates)
+		spdlog::info("candidate {} (names the author: {}, first copy: {})", candidate.page.url, candidate.namesAuthor, candidate.captured.empty() ? "none" : candidate.captured);
+
+	if (!fSettings.choose)
+		return candidates.front().namesAuthor ? chosen(candidates.front()) : B_ENTRY_NOT_FOUND;
+
+	std::vector<sen::Candidate> rows;
+	for (size_t i = 0; i < candidates.size(); i++) {
+		const WebCandidate& candidate = candidates[i];
+		sen::Candidate row;
+		row.title = candidate.page.title.c_str();
+		row.subtitle = HostOf(candidate.page.url).c_str();
+		if (candidate.captured.size() >= 8) {
+			row.subtitle << " - first archived " << candidate.captured.substr(0, 4).c_str() << "-" << candidate.captured.substr(4, 2).c_str() << "-"
+				<< candidate.captured.substr(6, 2).c_str();
+		}
+		row.detail = candidate.page.url.c_str();
+		row.source = candidate.providers.c_str();
+		row.score = 1.0f - (float) i / (candidates.size() + 1);
+		rows.push_back(row);
+	}
+	const int32 picked = _AskWhich(rows, "Choose a page", candidates.size() > 1 ? "Several pages have this title. Which one is the cited work?" : "Is this the cited work?");
+	if (picked < 0 || picked >= (int32) candidates.size())
+		return B_CANCELED;
+	return chosen(candidates[picked]);
 }
 
 
@@ -879,8 +1055,9 @@ Paperboy::_FindWorkByTitle(const entry_ref& reference, Paper* paper)
 
 
 status_t
-Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file)
+Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file, std::string* page)
 {
+	page->clear();
 	Paper paper;
 	BMessage unused;
 	status_t status = EnrichReference(reference, &unused, false, &paper);
@@ -900,17 +1077,70 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file)
 		if (!address.empty() && std::find(addresses.begin(), addresses.end(), address) == addresses.end())
 			addresses.push_back(address);
 	};
-	for (const Location& location : paper.locations)
-		add(location.pdfUrl);
-	if (referenceNode.ReadAttrString(attr::kContentUrl, &text) == B_OK)
-		add(text.String());
-	if (!paper.arxivId.empty())
-		add("https://arxiv.org/pdf/" + paper.arxivId);
-	else if (referenceNode.ReadAttrString(attr::kArxivId, &text) == B_OK && !text.IsEmpty())
-		add(std::string("https://arxiv.org/pdf/") + text.String());
+	auto collect = [&]() {
+		for (const Location& location : paper.locations)
+			add(location.pdfUrl);
+		if (referenceNode.ReadAttrString(attr::kContentUrl, &text) == B_OK)
+			add(text.String());
+		if (!paper.arxivId.empty())
+			add("https://arxiv.org/pdf/" + paper.arxivId);
+		else if (referenceNode.ReadAttrString(attr::kArxivId, &text) == B_OK && !text.IsEmpty())
+			add(std::string("https://arxiv.org/pdf/") + text.String());
+	};
+	collect();
 	if (addresses.empty()) {
-		fSummary = "No free full text of '" + title + "' is known.";
-		return B_ENTRY_NOT_FOUND;
+		// an essay or a post is read where it is: its page, searched for if the citation gives none
+		std::string providers, problems;
+		status = _PageOfCited(reference, &paper, page, &providers, &problems);
+		if (status == B_CANCELED) {
+			fSummary = "No page was chosen: nothing was changed.";
+			return B_CANCELED;
+		}
+		if (status == B_OK && !page->empty()) {
+			BUrl url(page->c_str(), false);
+			fSummaryTitle = "Cited page opened";
+			fSummary = "'" + title + "' at " + url.Host().String() + (providers.empty() ? "" : " (found by " + providers + ")") + "." + problems;
+			return B_OK;
+		}
+		if (status == B_OK) {
+			if (!paper.title.empty())
+				title = paper.title;
+			collect();
+		}
+		if (addresses.empty()) {
+			fSummary = "No free full text of '" + title + "' is known." + problems;
+			return B_ENTRY_NOT_FOUND;
+		}
+	}
+
+	// whether the copy is downloaded is up to the user; the lookup above has kept the links with the Reference
+	if (fSettings.download != "always") {
+		std::string landing;
+		if (referenceNode.ReadAttrString(attr::kUrl, &text) == B_OK && IsWebAddress(text.String())
+				&& std::find(addresses.begin(), addresses.end(), text.String()) == addresses.end())
+			landing = text.String();
+		DownloadAnswer answer = kKeepLink;
+		if (fSettings.download == "ask") {
+			bool remember = false;
+			answer = AskDownload(title, BUrl(addresses.front().c_str(), true).Host().String(), !landing.empty(), _Logo(), &remember);
+			if (remember) {
+				const status_t kept = RememberDownload(answer);
+				if (kept != B_OK)
+					spdlog::warn("could not keep the decision on downloading: {}", strerror(kept));
+				else
+					fSettings.download = DownloadSetting(answer);
+			}
+		}
+		if (answer != kDownload) {
+			fSummaryTitle = "Cited paper not downloaded";
+			fSummary = "The links of '" + title + "' are kept with the Reference.";
+			if (answer == kDoNothing)
+				return B_CANCELED;
+			if (landing.empty())
+				return B_NOT_ALLOWED;
+			*page = landing;
+			return B_OK;
+		}
 	}
 
 	HttpClient download(UserAgent(""));
@@ -933,23 +1163,14 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file)
 		return B_ENTRY_NOT_FOUND;
 	}
 
-	entry_ref library;
-	status = sen::library::FolderFor(NULL, &library);
-	BDirectory root, publications;
-	if (status == B_OK)
-		status = root.SetTo(&library);
-	if (status == B_OK) {
-		status = root.CreateDirectory(kPublicationsFolder, &publications);
-		if (status == B_FILE_EXISTS)
-			status = publications.SetTo(&root, kPublicationsFolder);
-	}
+	BDirectory publications;
+	status = work::PublicationsFolder(&publications);
 	if (status != B_OK) {
 		fSummary = std::string("No folder for the publication in the Library: ") + strerror(status);
 		return status;
 	}
 
-	std::string name = TruncateUtf8(SqueezeBlanks(title), 120);
-	std::replace(name.begin(), name.end(), '/', '-');
+	const std::string name = work::PublicationName(title);
 	std::string fileName = name + ".pdf";
 	for (int number = 2; publications.Contains(fileName.c_str()); number++)
 		fileName = name + " (" + std::to_string(number) + ").pdf";
@@ -1018,6 +1239,94 @@ Paperboy::_ReadWebPage(const std::string& address, const std::string& title, Web
 		return B_MISMATCHED_VALUES;
 	}
 	return B_OK;
+}
+
+
+status_t
+Paperboy::_KeepPage(const entry_ref& file, const WebPage& page, bool overwrite)
+{
+	BNode node(&file);
+	store::EnsureIndex(file);
+	const status_t status = store::WriteWebPage(node, page, overwrite);
+	if (status != B_OK) {
+		fSummary = std::string("Could not write the attributes of ") + file.name + ": " + strerror(status);
+		return status;
+	}
+	Paper summary;
+	summary.abstract = page.description;
+	summary.language = page.language;
+	work::KeepAbstract(file, summary, overwrite);
+	// the page itself is what the work is published as: a bookmark of it, named after the title of the work
+	BString title;
+	node.ReadAttrString(attr::kTitle, &title);
+	_KeepBookmark(file, page.url, title.IsEmpty() ? page.title : std::string(title.String()));
+	return B_OK;
+}
+
+
+void
+Paperboy::_KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title)
+{
+	// (without it the work still has the address: no reason to fail)
+	const status_t status = work::KeepBookmark(reference, address, title);
+	if (status != B_OK)
+		spdlog::warn("could not keep the bookmark of {}: {}", reference.name, strerror(status));
+}
+
+
+status_t
+Paperboy::_PageOfCited(const entry_ref& reference, Paper* paper, std::string* address, std::string* providers, std::string* problems)
+{
+	BNode node(&reference);
+	BString text;
+	// (a work with an id is a paper: no page stands for it)
+	if (!store::StoredDoi(node).empty() || (node.ReadAttrString(attr::kArxivId, &text) == B_OK && !text.IsEmpty()))
+		return B_ENTRY_NOT_FOUND;
+	text = "";
+	node.ReadAttrString(attr::kUrl, &text);
+	if (!text.IsEmpty()) {
+		if (!IsWebAddress(text.String()) || IsIdentifierAddress(text.String()))
+			return B_ENTRY_NOT_FOUND;
+		*address = text.String();
+		BString title;
+		node.ReadAttrString(attr::kTitle, &title);
+		_KeepBookmark(reference, *address, title.String());
+		return B_OK;
+	}
+
+	if ((!fSettings.AsksContextDev() && !fSettings.AsksMarginalia()) || fSettings.localOnly || !fSettings.titleSearch
+			|| node.ReadAttrString(attr::kTitle, &text) != B_OK || text.IsEmpty())
+		return B_ENTRY_NOT_FOUND;
+	const std::string title = text.String();
+	std::vector<std::string> families;
+	if (node.ReadAttrString(attr::kCreator, &text) == B_OK)
+		families = sen::list::Split(text.String(), attr::kListSeparator);
+	int year = 0;
+	time_t date = 0;
+	struct tm parts;
+	if (node.ReadAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) == (ssize_t) sizeof(date) && gmtime_r(&date, &parts) != NULL)
+		year = parts.tm_year + 1900;
+
+	Paper hit;
+	WebPage page;
+	status_t status = _SearchWeb(title, families, year, &hit, &page, providers, problems);
+	if (status != B_OK)
+		return status;
+	if (hit.title.empty() && !page.doi.empty()) {
+		Paper named;
+		if (_LookUp(page.doi, &named, true) == B_OK)
+			hit = named;
+	}
+	if (!hit.title.empty()) {
+		// the search led to the paper itself: it is fetched as any other
+		*paper = hit;
+		store::EnsureIndex(reference);
+		return store::WriteReference(node, hit, false);
+	}
+	status = _KeepPage(reference, page, false);
+	if (status == B_OK)
+		*address = page.url;
+	return status;
 }
 
 
@@ -1102,6 +1411,16 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 	const bool hasPage = IsWebAddress(address.String()) && !IsIdentifierAddress(address.String());
 	// (a work with an id that an index could not be asked for right now is not taken for a mere page)
 	const bool idPending = (!doi.empty() || !arxivId.empty()) && status != B_ENTRY_NOT_FOUND;
+	auto keepPage = [&](const WebPage& page, const std::string& foundBy) -> status_t {
+		const status_t written = _KeepPage(file, page, overwrite);
+		if (written != B_OK)
+			return written;
+		reply->AddString(attr::kTitle, page.title.c_str());
+		fSummaryTitle = "Reference enriched (web page)";
+		fSummary = "'" + page.title + "'" + (page.publisher.empty() ? "" : ", " + page.publisher) + (foundBy.empty() ? "" : " (found by " + foundBy + ")") + ".";
+		spdlog::info("{}: {}", file.name, fSummary);
+		return B_OK;
+	};
 	if (!found && !idPending && hasPage && looked == NULL && !fSettings.localOnly) {
 		WebPage page;
 		status = _ReadWebPage(address.String(), title, &page);
@@ -1109,26 +1428,36 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 			return status;
 		if (!page.doi.empty())
 			lookUp(page.doi);
-		if (!found) {
-			store::EnsureIndex(file);
-			status = store::WriteWebPage(node, page, overwrite);
-			if (status != B_OK) {
-				fSummary = std::string("Could not write the attributes of ") + file.name + ": " + strerror(status);
-				return status;
+		if (!found)
+			return keepPage(page, "");
+	}
+	// no address at all: the web is searched, if the user has a key for that
+	std::string problems;
+	const bool canSearch = fSettings.AsksContextDev() || fSettings.AsksMarginalia();
+	if (!found && !idPending && address.IsEmpty() && canSearch && looked == NULL && !fSettings.localOnly && fSettings.titleSearch && !title.empty()) {
+		Paper hit;
+		WebPage page;
+		std::string providers;
+		const status_t searched = _SearchWeb(title, families, year, &hit, &page, &providers, &problems);
+		if (searched == B_CANCELED) {
+			fSummary = "No page was chosen: nothing was changed.";
+			return B_CANCELED;
+		}
+		if (searched == B_OK && !hit.title.empty()) {
+			paper = hit;
+			found = true;
+		} else if (searched == B_OK) {
+			if (!page.doi.empty())
+				lookUp(page.doi);
+			if (!found) {
+				const status_t kept = keepPage(page, providers);
+				fSummary += problems;
+				return kept;
 			}
-			Paper summary;
-			summary.abstract = page.description;
-			summary.language = page.language;
-			work::KeepAbstract(file, summary, overwrite);
-			reply->AddString(attr::kTitle, page.title.c_str());
-			fSummaryTitle = "Reference enriched (web page)";
-			fSummary = "'" + page.title + "'" + (page.publisher.empty() ? "" : ", " + page.publisher) + ".";
-			spdlog::info("{}: {}", file.name, fSummary);
-			return B_OK;
 		}
 	}
 	if (!found) {
-		const std::string hint = hasPage ? "" : " If it is on the web, enter its address as Source and enrich again.";
+		const std::string hint = problems + (hasPage ? "" : " If it is on the web, enter its address as Source and enrich again.");
 		if (crossref != B_OK) {
 			fSummary = std::string("Crossref, which is asked for the title, did not answer (") + (crossref == B_BUSY ? "it asks to slow down" : strerror(crossref))
 				+ "): try again later." + hint;

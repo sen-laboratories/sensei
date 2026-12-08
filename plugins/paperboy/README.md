@@ -157,10 +157,20 @@ The **citations of a Reference** are read from the files that publish it: the se
 Essays, posts and reports of labs are cited more and more, and no index knows most of them. For these Paperboy keeps and reads the address:
 
 * **From the citing document:** the address that an entry of the reference list prints, and the link that the PDF puts on the words of an entry (a link to doi.org or arXiv gives the DOI or the arXiv id). Tracking parameters and fragments are removed. An address that was cut at the end of a line is not taken.
-* **From the user:** a Reference that has no Source offers *Find source* in Shoji, which searches the web for the title and the author in the web browser. Enter the address of the page as Source.
+* **From a web search**, if you switch one on (below): *Enrich* on a Reference that has no Source and that no index knows searches for the page, and so does a double click on its citation.
+* **From you**, as the last resort: a Reference that has no Source offers *Find source* in Shoji, which searches the web for the title and the author in the web browser. Enter the address of the page as Source.
 * **Enrich** on a Reference whose Source is a web page (and which no index knows) reads that page: the title, authors, publisher, date, language and description that it declares (JSON-LD, the `citation_*` and Dublin Core tags, Open Graph, else its title). Only what the Reference lacks is written, so the citation wins over the page; the description becomes the abstract. A page whose title is not that of the Reference is not taken, and a DOI on the page leads to the normal look-up. The page is asked without your e-mail address; with `local_only` no page is read.
 
-Paperboy does not search the web by itself.
+#### The web search
+
+Two providers can be asked. Each is off until you switch it on in the settings (`context_dev`, `marginalia`; with both off nothing is searched); the *Get key…* button opens the page where its key is made.
+
+| Provider | Key | Good to know |
+| --- | --- | --- |
+| [Context.dev](https://www.context.dev) | optional (free account); without one the allowance is smaller | general web search. Its [terms](https://www.context.dev/terms) allow it to keep searches and results and to train with them (zero data retention has to be granted to your organisation by them) |
+| [Marginalia](https://about.marginalia-search.com/article/api/) | required: free by e-mail for non-commercial use; `public` is a shared key that is often used up | small and independent sites; big company blogs are often not in it |
+
+What is sent is the title and the family name of the first author, without your e-mail address. A hit counts only if it has the cited title (with or without the name of its site); a hit that is a DOI or on arXiv is looked up as a paper. The other pages are read, at most five. A single page that names the author is taken. If there are several, they are ordered by whether they name the author and by when the [Wayback Machine](https://web.archive.org) first copied them (an original is copied before what is written about it; only the addresses of the hits are sent to it), and you are asked which one it is. With *ask which one* off in the settings that all plugins share, the first that names the author is taken. The notification says which provider found the page.
 
 ### The abstract
 
@@ -174,9 +184,12 @@ A double click on a citation (or its item in the menu of the relation) opens the
 
 * The target is a **Reference**: Paperboy looks for the files that publish it (the same DOI or arXiv id, on any volume) and takes the best one to read: one that is not a preprint (its type is not *preprint* and its DOI is not one of arXiv) before a preprint, else the first. The file opens in its viewer at the **page of the cited work** that the citation gives (`schema:pageStart`, a printed page number such as `p. 46`): the page labels of the PDF turn it into a page of the file (`46` is the page that is labelled 46), a file without labels is taken as numbered from 1, and a page that the file does not have opens the file at its start. The viewer is told by the navigator for places in documents (Toji gets the place as a Web Annotation target, BePDF the page number).
 * A Reference **without a file** on this computer gets one: the work is looked up as an enrichment of the Reference does (OpenAlex, Unpaywall), without an id also by its title, and the
-  first open access location that answers with a PDF is **downloaded** into `Publications` of the Library of the current context. The file gets the metadata and the thumbnail, is related
+  first open access location that answers with a PDF is **downloaded** into `Publications` of the Library of the current context, after asking (setting `download`; *Remember decision* in the question keeps the answer as that setting: *Download* as `always`, *Open page* as `never`, a *Cancel* is not remembered). The file gets the metadata and the thumbnail, is related
   to the Reference (Publication) and opens at the page. A notification says what was fetched from where. The hosts of the copies are not told your e-mail address.
-* A Reference with no free copy, or any other target, opens as a double click on it would: the Reference in Shoji.
+* **Without a download** (*Open page* in the question, *Keep link* for a paper without a page, or `download = never`) only the links are kept with the Reference (*Source*: the page of the paper, *Full text*: the copy), and the page opens in the web browser. *Cancel* keeps the links and opens nothing.
+* A work **without a DOI or arXiv id** and without a free copy is read **on the web**: its Source opens in the web browser. Without a Source the web is searched for it, if a search is
+  switched on (see *Works on the web*), and what was found is kept in the Reference.
+* A Reference with no free copy and no page, or any other target, opens as a double click on it would: the Reference in Shoji.
 
 On the command line `SenPaperboy --open [--page N] <file>` does the same for a Reference or the file of a citation.
 
@@ -193,6 +206,8 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `rename_underscores` | no | blanks in the new name become `_` (`Deep_learning.pdf`) |
 | `overwrite` | no | replace title, authors, ... that the file already has (Tracker: Shift on Enrich) |
 | `api_key` | - | your free key of OpenAlex ([openalex.org/settings/api](https://openalex.org/settings/api)). Without one all requests from your address share a small daily budget that can be used up (the notification then says so) |
+| `context_dev`, `marginalia` | no | search the web for cited essays and posts with this provider (see *Works on the web*) |
+| `context_dev_key`, `marginalia_key` | empty | their keys: optional for Context.dev, required for Marginalia |
 | `title_search` | yes | look a paper up by its title if there is no DOI |
 | `semantic_scholar`, `dblp`, `arxiv` | yes | ask this source for a paper that OpenAlex does not know (`arxiv = no` also stops the look-up of an arXiv identifier of the document) |
 | `authors` | all | make people of the authors of an enriched paper: `all`, `orcid` (only those with an ORCID iD) or `no` |
@@ -204,6 +219,7 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `thumbnail` | yes | the title page becomes the thumbnail of the file (an existing thumbnail stays, unless `overwrite`) |
 | `max_pages` | 3 | pages from the start that are searched for a DOI |
 | `local_only` | no | extraction: only cited papers that are on this computer |
+| `download` | ask | the free copy of a cited paper that is opened: `ask` first, `always` download, or `never` (only keep the link). `SEN_PAPERBOY_DOWNLOAD` sets it for one run |
 
 `choose` (ask which one if several are found) and the most entities that are made (the first authors of a long list) are not set here: they are the same for all plugins and are set once in the Settings window of SEN, under **Plugins** (*Ask which one if several are found*, *Max. number of entities to extract*). An older `choose` or `max_authors` line in the file is ignored; `--auto` takes the best for one run.
 

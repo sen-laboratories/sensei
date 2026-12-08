@@ -4,6 +4,8 @@
  */
 #pragma once
 
+class BBitmap;
+
 #include <string>
 #include <vector>
 
@@ -45,9 +47,12 @@ public:
 	 * Fetches an open access copy of the work of a Reference (a citation was opened and no file of the work is here): the work is looked up as EnrichReference() does, else by its title, the
 	 * PDF of the best open access location that answers with one is saved into `Publications` of the Library of the current context, gets the metadata of the paper and is related to the
 	 * Reference. The hosts of the copies are not told the e-mail address of the settings.
-	 * @return B_OK, B_ENTRY_NOT_FOUND if no free copy is known or none could be downloaded (Summary() says which), another error
+	 * A work without a DOI or arXiv id that has no copy is a page on the web: its address is that of the Reference, else the web is searched for it (see _SearchWeb()) and what was found
+	 * is kept in the Reference.
+	 * @param[out] page the address to open instead of a file (then @p file is not set), else empty
+	 * @return B_OK, B_ENTRY_NOT_FOUND if no free copy is known or none could be downloaded (Summary() says which), B_CANCELED if the user chose no page, another error
 	 */
-	status_t					FetchPublication(const entry_ref& reference, entry_ref* file);
+	status_t					FetchPublication(const entry_ref& reference, entry_ref* file, std::string* page);
 	/** @param self contained relations are wanted: a paper has none, the reply stays empty */
 	status_t					Extract(const entry_ref& file, bool self, BMessage* reply);
 
@@ -96,6 +101,13 @@ private:
 	 * or, with the setting `choose`, the user is asked in a window (sen::ChooseCandidate).
 	 * @return B_OK, B_ENTRY_NOT_FOUND if no paper matches, B_CANCELED if the user did not choose
 	 */
+	/** writes what a page says of a work into its Reference; fSummary says what is wrong */
+	status_t					_KeepPage(const entry_ref& file, const paperboy::WebPage& page, bool overwrite);
+	void						_KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title);
+	/**
+	 * The page of a cited work that has no id: the address of the Reference, else the one that the web search finds. @p paper is set instead of @p address if the search led to the paper itself.
+	 */
+	status_t					_PageOfCited(const entry_ref& reference, paperboy::Paper* paper, std::string* address, std::string* providers, std::string* problems);
 	/** reads the page of a work and checks that it is the one with this title; fSummary says what is wrong */
 	status_t					_ReadWebPage(const std::string& address, const std::string& title, paperboy::WebPage* page);
 	status_t					_FindByTitle(const DocumentFacts& facts, paperboy::Reference* paper);
@@ -110,7 +122,20 @@ private:
 	/** The work of a Reference that has no id, by its title (OpenAlex, then the other sources); a work of another year (more than one off) is not it. What is found is written into the Reference. */
 	status_t					_FindWorkByTitle(const entry_ref& reference, paperboy::Paper* paper);
 	/** The user says which of several papers is the one (a window), -1 if none was chosen. */
-	int32						_AskWhich(const std::vector<sen::Candidate>& candidates);
+	int32						_AskWhich(const std::vector<sen::Candidate>& candidates, const char* title = "Choose a paper",
+									const char* prompt = "Several papers have this title. Which one is it?");
+	/** the picture of the plugin for the stripe of a dialog (the caller takes it), NULL if there is none */
+	BBitmap*					_Logo();
+	/**
+	 * A web search for a work that has no address, at the providers that have a key (PaperSearch.h). A hit with the cited title that is a DOI or on arXiv gives the paper; else the pages with the
+	 * title are read. One page that names the first author is taken; with several (or one that does not) the user is asked, without the setting `choose` the best that names the author is taken.
+	 * @param[out] paper the work, if a hit was its identifier (then `paper->title` is not empty)
+	 * @param[out] page else the page, with `providers` who found it
+	 * @param[out] problems what a provider did not do, as sentences for the user
+	 * @return B_OK, B_ENTRY_NOT_FOUND, B_CANCELED if the user did not choose
+	 */
+	status_t					_SearchWeb(const std::string& title, const std::vector<std::string>& families, int year, paperboy::Paper* paper, paperboy::WebPage* page,
+									std::string* providers, std::string* problems);
 	/** The works that the paper of a file cites, as OpenAlex has them (what the file stored, else asked), for a document whose reference list cannot be read. */
 	std::vector<paperboy::CitedWork> _CitedWorksFromOpenAlex(const entry_ref& file);
 	/** Puts the intents and the influence of Semantic Scholar into the works that the paper of @p file cites (setting `intents`); nothing if the paper has no DOI or arXiv id that is known, or the

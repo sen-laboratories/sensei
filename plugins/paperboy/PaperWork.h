@@ -10,6 +10,8 @@
 #include <Entry.h>
 #include <SupportDefs.h>
 
+class BDirectory;
+
 #include "PaperModel.h"
 
 namespace paperboy {
@@ -77,7 +79,19 @@ status_t OpenAt(const entry_ref& file, int32 citedPage);
  */
 status_t OpenCited(const entry_ref& reference, int32 citedPage);
 
-/** The best of the publications of a work to read: not a preprint, else the first. @return the index in @p publications, -1 if there are none */
+/** The folder of the files that works are published as: Publications in the Library of the current context, made if it is not there. */
+status_t PublicationsFolder(BDirectory* folder);
+
+/** The name of such a file: the title of the work, cut to a length that a name can take. */
+std::string PublicationName(const std::string& title);
+
+/**
+ * The page of a work that is read on the web (an essay, a post) as a publication of it: a bookmark in Publications, named after the title, related to the Reference. The one that
+ * is there for the same address stays.
+ */
+status_t KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title);
+
+/** The best of the publications of a work to read: a file before the bookmark of its page, not a preprint, else the first. @return the index in @p publications, -1 if there are none */
 int PreferredPublication(const std::vector<entry_ref>& publications);
 
 }	// namespace work

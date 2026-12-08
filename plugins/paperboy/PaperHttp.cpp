@@ -63,7 +63,9 @@ HttpClient::Get(const std::string& url, std::string* body, const HttpOptions& op
 {
 	// (a host that the client of Haiku could not read before is not asked twice)
 	BUrl target(url.c_str(), true);
-	if (target.HasHost() && fSocketHosts.count(target.Host().String()) > 0) {
+	// (the request over a socket sends neither a key nor a body)
+	const bool plain = options.keyHeader == nullptr && options.post == nullptr;
+	if (plain && target.HasHost() && fSocketHosts.count(target.Host().String()) > 0) {
 		bigtime_t wait = fLastRequest + options.minInterval - system_time();
 		if (wait > 0)
 			snooze(wait);
@@ -89,17 +91,24 @@ HttpClient::Get(const std::string& url, std::string* body, const HttpOptions& op
 
 		BHttpRequest request(bUrl);
 		request.SetTimeout(kTimeout);
-		request.SetMaxRedirections(kMaxRedirections);
+		request.SetMaxRedirections(plain ? kMaxRedirections : 0);
 		// Fields() is a read-only view: change a copy and set it
 		BHttpFields fields = request.Fields();
 		fields.AddField("User-Agent"sv, fUserAgent);
 		fields.AddField("Accept"sv, std::string_view(options.accept));
+		if (options.keyHeader != nullptr)
+			fields.AddField(std::string_view(options.keyHeader), std::string_view(options.key));
 		request.SetFields(fields);
+		if (options.post != nullptr) {
+			request.SetMethod(BHttpMethod::Post);
+			request.SetRequestBody(std::make_unique<BMemoryIO>(options.post->data(), options.post->size()), "application/json",
+				(off_t) options.post->size());
+		}
 
 		auto content = make_exclusive_borrow<BMallocIO>();
 		BHttpStatus status;
 		bigtime_t backoff = kDefaultBackoff;
-		spdlog::debug("GET {}", url);
+		spdlog::debug("{} {}", options.post != nullptr ? "POST" : "GET", url);
 
 		try {
 			auto result = fSession->Execute(std::move(request), BBorrow<BDataIO>(content));
@@ -129,6 +138,10 @@ HttpClient::Get(const std::string& url, std::string* body, const HttpOptions& op
 			return error.ErrorCode();
 		} catch (const BError& error) {
 			// (the answer could not be read by Haiku's client, e.g. a header with an empty value, which it wrongly refuses)
+			if (!plain) {
+				spdlog::warn("request to {} failed in Haiku's client: {}", url, error.Message());
+				return B_ERROR;
+			}
 			spdlog::info("request to {} failed in Haiku's client ({}), trying a socket", url, error.Message());
 			if (target.HasHost())
 				fSocketHosts.insert(target.Host().String());

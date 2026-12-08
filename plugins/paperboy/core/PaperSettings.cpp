@@ -32,6 +32,13 @@ Lower(std::string s)
 	return s;
 }
 
+/** a key that goes into a header of a request: printable, no blanks */
+bool
+IsHeaderKey(const std::string& key)
+{
+	return std::all_of(key.begin(), key.end(), [](unsigned char c) { return c > ' ' && c < 0x7F; });
+}
+
 }	// namespace
 
 
@@ -83,8 +90,14 @@ ValidateSetting(const std::string& key, const std::string& value, std::string* r
 		return v.empty() || LooksLikeEmail(v) ? true : fail("that is not an e-mail address");
 	if (key == "api_key")
 		return v.find_first_of(" \t&?=") == std::string::npos ? true : fail("a key has no blanks, & ? or =");
+	if (key == "context_dev_key" || key == "marginalia_key")
+		return IsHeaderKey(v) ? true : fail("a key has no blanks or control characters");
 	if (key == "rename_pattern")
 		return v.empty() ? fail("the pattern is empty") : true;
+	if (key == "download") {
+		const std::string mode = Lower(v);
+		return mode == "ask" || mode == "always" || mode == "never" ? true : fail("one of ask, always and never");
+	}
 	if (key == "authors") {
 		const std::string mode = Lower(v);
 		return mode == "all" || mode == "orcid" || mode == "no" ? true : fail("one of all, orcid and no");
@@ -92,7 +105,8 @@ ValidateSetting(const std::string& key, const std::string& value, std::string* r
 	if (key == "max_pages")
 		return number(1, 20) ? true : fail("a number from 1 to 20");
 	if (key == "unpaywall" || key == "rename" || key == "rename_underscores" || key == "overwrite" || key == "title_search"
-			|| key == "semantic_scholar" || key == "dblp" || key == "arxiv" || key == "local_only" || key == "affiliations" || key == "thumbnail" || key == "intents" || key == "reference" || key == "title_match" || key == "topics")
+			|| key == "semantic_scholar" || key == "dblp" || key == "arxiv" || key == "local_only" || key == "affiliations" || key == "thumbnail" || key == "intents" || key == "reference" || key == "title_match" || key == "topics"
+			|| key == "context_dev" || key == "marginalia")
 		return isBool() ? true : fail("yes or no");
 	return fail("no such setting");
 }
@@ -140,6 +154,16 @@ ParseSettings(const std::string& text, Settings* settings)
 		} else if (key == "api_key") {
 			if (value.find_first_of(" \t&?=") == std::string::npos)
 				settings->apiKey = value;
+		} else if (key == "context_dev") {
+			settings->contextDev = ParseBool(value, settings->contextDev);
+		} else if (key == "marginalia") {
+			settings->marginalia = ParseBool(value, settings->marginalia);
+		} else if (key == "context_dev_key") {
+			if (IsHeaderKey(value))
+				settings->contextDevKey = value;
+		} else if (key == "marginalia_key") {
+			if (IsHeaderKey(value))
+				settings->marginaliaKey = value;
 		} else if (key == "rename_underscores") {
 			settings->renameUnderscores = ParseBool(value, settings->renameUnderscores);
 		} else if (key == "rename_pattern") {
@@ -155,6 +179,10 @@ ParseSettings(const std::string& text, Settings* settings)
 			settings->dblp = ParseBool(value, settings->dblp);
 		} else if (key == "arxiv") {
 			settings->arxiv = ParseBool(value, settings->arxiv);
+		} else if (key == "download") {
+			const std::string mode = Lower(value);
+			if (mode == "ask" || mode == "always" || mode == "never")
+				settings->download = mode;
 		} else if (key == "authors") {
 			const std::string mode = Lower(value);
 			if (mode == "all" || mode == "orcid" || mode == "no")

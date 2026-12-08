@@ -23,6 +23,7 @@
 #include <Node.h>
 #include <FindDirectory.h>
 #include <Path.h>
+#include <Url.h>
 
 #include <sen/Sen.h>
 #include <sen/SenOntoCore.h>
@@ -43,6 +44,8 @@ namespace {
 /** the file with the settings, next to those of SEN */
 const char* const kSettingsFile = "sen/paperboy.settings";
 const char* const kEmailVariable = "SEN_PAPERBOY_EMAIL";
+/** ask, always or never, for one run: so that a script gets no question */
+const char* const kDownloadVariable = "SEN_PAPERBOY_DOWNLOAD";
 const char* const kLogVariable = "SEN_LOG_LEVEL";
 /** how long to wait for the server to be through with the request that asked for citations (it may make entities of them) */
 const bigtime_t kServerPatience = 120000000;
@@ -65,7 +68,11 @@ ReadSettings(paperboy::Settings* settings)
 	const char* email = getenv(kEmailVariable);
 	if (email != NULL && paperboy::LooksLikeEmail(email))
 		settings->email = email;
-
+	if (const char* download = getenv(kDownloadVariable)) {
+		std::string error;
+		if (paperboy::ValidateSetting("download", download, &error))
+			settings->download = download;
+	}
 }
 
 /** what a command line run of --resolve found: the items that the server would get */
@@ -180,7 +187,7 @@ App::_PrintUsage(const char* error) const
 		"  --debug           print the reply\n"
 		"\n"
 		"Settings: ~/config/settings/" << kSettingsFile << " (key = value lines: email, unpaywall, rename, rename_pattern,\n"
-		"overwrite, title_search, choose, reference, intents, title_match, topics, thumbnail, max_pages, local_only).\n";
+		"overwrite, title_search, choose, download, reference, intents, title_match, topics, thumbnail, max_pages, local_only).\n";
 }
 
 
@@ -331,6 +338,7 @@ void
 App::RefsReceived(BMessage* message)
 {
 	// B_REFS_RECEIVED is how the server asks for the extraction; a double click on the file of a citation (this plugin is the application of the type) opens the work that is cited
+	_ReloadSettings();
 	entry_ref first;
 	if (message->FindRef("refs", &first) == B_OK) {
 		// an item of a menu is the target with the properties of the relation (the place in the cited work): it is opened, never enriched
@@ -355,7 +363,6 @@ App::RefsReceived(BMessage* message)
 			return;
 		}
 	}
-	_ReloadSettings();
 	_Handle(message);
 	Quit();
 }
@@ -364,19 +371,27 @@ App::RefsReceived(BMessage* message)
 void
 App::_OpenCited(const entry_ref& target, int32 page)
 {
-	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one an open access copy is fetched. Else, and for any other
-	// target, it is opened as a double click would
+	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one an open access copy is fetched, and a work that is a page on the
+	// web is opened there. Else, and for any other target, it is opened as a double click would
 	if (paperboy::store::IsReference(target)) {
 		if (paperboy::work::OpenCited(target, page) == B_OK)
 			return;
 		if (fNotify)
-			sensei::NotifyStarted("SEN Paperboy", "Fetching the cited paper", target.name);
+			sensei::NotifyStarted("SEN Paperboy", "Looking for the cited paper", target.name);
 		entry_ref file;
-		const status_t status = _Service()->FetchPublication(target, &file);
+		std::string address;
+		const status_t status = _Service()->FetchPublication(target, &file, &address);
 		if (fNotify)
-			_Notify(status == B_OK ? file : target, status, _Service()->SummaryTitle(), _Service()->Summary());
+			_Notify(status == B_OK && address.empty() ? file : target, status, _Service()->SummaryTitle(), _Service()->Summary());
 		else
 			std::cout << _Service()->Summary() << std::endl;
+		if (status == B_CANCELED)
+			return;
+		if (status == B_OK && !address.empty()) {
+			// (not encoded again: the address is stored as it is written)
+			BUrl(address.c_str(), false).OpenWithPreferredApplication();
+			return;
+		}
 		if (status == B_OK && paperboy::work::OpenAt(file, page) == B_OK)
 			return;
 	}

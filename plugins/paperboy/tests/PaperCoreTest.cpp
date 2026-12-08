@@ -24,6 +24,7 @@
 #include "PaperName.h"
 #include "PaperPeople.h"
 #include "PaperReferences.h"
+#include "PaperSearch.h"
 #include "PaperSettings.h"
 #include "PaperSources.h"
 #include "PaperString.h"
@@ -373,6 +374,16 @@ TestSettings()
 	ParseSettings("topics = no\n", &settings);
 	CHECK(!settings.topics);
 	CHECK(ValidateSetting("topics", "yes") && !ValidateSetting("topics", "some"));
+
+	// a cited paper is downloaded only after asking, by default
+	CHECK_EQ(settings.download, "ask");
+	ParseSettings("download = never\n", &settings);
+	CHECK_EQ(settings.download, "never");
+	ParseSettings("download = perhaps\n", &settings);
+	CHECK_EQ(settings.download, "never");	// (not a value: it stays)
+	ParseSettings("download = always\n", &settings);
+	CHECK_EQ(settings.download, "always");
+	CHECK(ValidateSetting("download", "ask") && !ValidateSetting("download", "yes"));
 
 	// the authors: all of them (the first ten) by default
 	CHECK_EQ(settings.authors, "all");
@@ -960,6 +971,79 @@ TestFoldName()
 }
 
 /** works on the web: the addresses that citations give, and what a page says of itself */
+static void
+TestSearch()
+{
+	using namespace paperboy;
+	CHECK_EQ(ContextDevSearchBody("An \"alien\" mind", "Pachocki"), "{\"numResults\":10,\"query\":\"\\\"An alien mind\\\" Pachocki\"}");
+	CHECK_EQ(MarginaliaSearchUrl("R&D: -what now?", "M\xC3\xBCller"), "https://api2.marginalia-search.com/search?query=R%20D%20what%20now%20M%C3%BCller&count=10");
+
+	const std::vector<SearchHit> hits = ParseSearchHits("{\"results\":[{\"url\":\"https://openai.com/index/an-alien-mind/\",\"title\":\"An Alien Mind | OpenAI\","
+		"\"description\":\"Jakub Pachocki reflects\"},{\"url\":\"javascript:x\",\"title\":\"no\"},{\"title\":\"no address\"},7]}", kContextDev);
+	CHECK(hits.size() == 1 && hits[0].snippet == "Jakub Pachocki reflects" && hits[0].provider == kContextDev);
+	CHECK(ParseSearchHits("Daily Limit Exceeded", kMarginalia).empty());
+	CHECK(ParseSearchHits("{\"results\":null}", kMarginalia).empty());
+
+	// the title is a gate: the work, with or without the name of its site; not a page about it
+	CHECK(HitHasTitle("An Alien Mind | OpenAI", "An alien mind"));
+	CHECK(HitHasTitle("An Alien Mind", "An alien mind"));
+	CHECK(HitHasTitle("An Alien Mind - By Jakub Pachocki, Chief Scientist at OpenAI | Listen", "An alien mind"));
+	CHECK(!HitHasTitle("An Alien Mind: Jakub Pachocki Warns Us - by Zvi Mowshowitz", "An alien mind"));
+	CHECK(!HitHasTitle("In \xE2\x80\x9C" "An Alien Mind,\xE2\x80\x9D OpenAI\xE2\x80\x99s Chief Urges Shared Safety Bars", "An alien mind"));
+	CHECK(!HitHasTitle("Xeno-Interpretability: Investigating the Alien Minds of LLMs", "An alien mind"));
+	CHECK(HitHasTitle("When AI builds itself | Anthropic", "When AI builds itself: Our progress toward recursive self-improvement"));
+	CHECK(!HitHasTitle("Notes", "Notes: a very particular subtitle"));
+	CHECK(!HitHasTitle("Anything", ""));
+
+	CHECK(NamesAuthor("Pachocki", {"", "Jakub Pachocki reflects on AI"}));
+	CHECK(!NamesAuthor("Wu", {"Wuwei Lin and others"}));
+	CHECK(!NamesAuthor("", {"Anyone"}));
+
+	CHECK_EQ(AddressKey("https://www.Example.org/a/b/?utm_source=x#top"), AddressKey("http://example.org/a/b"));
+	CHECK(AddressKey("https://example.org/a") != AddressKey("https://example.org/A"));
+
+	CHECK_EQ(WaybackFirstCaptureUrl("https://example.org/a b"),
+		"https://web.archive.org/cdx/search/cdx?url=https%3A%2F%2Fexample.org%2Fa%20b&output=json&filter=statuscode:200&fl=timestamp&limit=1");
+	CHECK_EQ(ParseFirstCapture("[[\"timestamp\"],\n[\"20260906171630\"]]"), "20260906171630");
+	CHECK_EQ(ParseFirstCapture("[]"), "");
+	CHECK_EQ(ParseFirstCapture("<html>busy</html>"), "");
+
+	// the original was copied first; a page that was never copied after it; one from before the cited year last; one that does not name the author after all
+	std::vector<WebCandidate> candidates(5);
+	const struct { const char* url; bool author; const char* captured; } given[] = { {"wiki", true, ""}, {"commentary", true, "20260907071626"},
+		{"other", true, "20190101000000"}, {"original", true, "20260906171630"}, {"stranger", false, "20260901000000"} };
+	for (size_t i = 0; i < 5; i++) {
+		candidates[i].page.url = given[i].url;
+		candidates[i].namesAuthor = given[i].author;
+		candidates[i].captured = given[i].captured;
+		candidates[i].rank = (int) i;
+	}
+	OrderCandidates(&candidates, 2026);
+	std::string order;
+	for (const WebCandidate& candidate : candidates)
+		order += candidate.page.url + " ";
+	CHECK_EQ(order, "original commentary wiki other stranger ");
+
+	Settings settings;
+	ParseSettings("context_dev_key = ctxt_secret_Ab1+/=\nmarginalia_key = public\n", &settings);
+	CHECK(settings.contextDevKey == "ctxt_secret_Ab1+/=" && settings.marginaliaKey == "public");
+	ParseSettings("context_dev_key = has space\n", &settings);
+	CHECK_EQ(settings.contextDevKey, "ctxt_secret_Ab1+/=");
+	CHECK(ValidateSetting("marginalia_key", ""));
+	CHECK(!ValidateSetting("marginalia_key", "a b"));
+	CHECK(Settings().contextDevKey.empty() && Settings().marginaliaKey.empty());
+
+	// a provider is asked if it is switched on; Marginalia also needs its key, Context.dev does not
+	Settings asked;
+	CHECK(!asked.AsksContextDev() && !asked.AsksMarginalia());
+	ParseSettings("context_dev = yes\nmarginalia = yes\n", &asked);
+	CHECK(asked.AsksContextDev() && !asked.AsksMarginalia());
+	ParseSettings("marginalia_key = public\ncontext_dev = no\n", &asked);
+	CHECK(!asked.AsksContextDev() && asked.AsksMarginalia());
+	CHECK(ValidateSetting("context_dev", "true") && ValidateSetting("marginalia", "no") && !ValidateSetting("marginalia", "public"));
+}
+
+
 static void
 TestWeb()
 {
@@ -1599,6 +1683,7 @@ main(int argc, char** argv)
 	TestReferenceEntries();
 	TestNomenclature();
 	TestWeb();
+	TestSearch();
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
 	TestSourcePage();

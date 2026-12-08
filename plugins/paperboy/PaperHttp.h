@@ -21,6 +21,9 @@ struct HttpOptions {
 	const char*	accept = "application/json";
 	int			networkRetries = 2;					///< a request that fails on the way (no answer in time, the connection dropped, a name that was not found: a poor connection) is asked again, this often, after a short pause; an answer of the server, whatever it says, is not a reason
 	int			maxAttempts = 3;					///< a 429 or 503 is answered with a pause and another attempt
+	const char*	keyHeader = nullptr;				///< a header for a key (`Authorization`, `API-Key`) with the value `key`; such a request follows no redirection (the key stays with the host that it is for)
+	std::string	key;
+	const std::string*	post = nullptr;				///< a JSON body: the request is a POST
 };
 
 class HttpClient {
