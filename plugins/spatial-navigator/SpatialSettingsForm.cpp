@@ -274,6 +274,7 @@ ToMessage(const Settings& s, BMessage* message)
 			row.AddString("status_state", status.state.c_str());
 			row.AddString("status_detail", status.detail.c_str());
 			row.AddBool("testing", status.testing);
+			row.AddBool("usable", !ServerNeedsKey(s, id) || !KeyOf(s, id).empty());		// (a required key is there: the server can be switched on)
 			// the details of the row: the address (with the one of the list, to revert to), the flag and the key, which can be used only when the server needs one
 			BMessage address;
 			address.AddString(form::kUpdateValue, AddressOf(s, id).c_str());
@@ -552,7 +553,7 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	// a message with the parts of the row that is selected, and the fields under it (address, flag, key) listen to that message
 	BMessage servers;
 	servers.AddString(form::kAttrLabel, "Overpass servers");
-	servers.AddString(form::kAttrHelp, "Asked in this order until one answers. Drag a row to move it. A server is tested when it is switched on; one that needs a key is skipped until it has one.");
+	servers.AddString(form::kAttrHelp, "Asked in this order until one answers. Drag a row to move it. A server is tested when it is switched on; one that requires a key can be switched on once it has one.");
 	servers.AddString(form::kAttrKind, form::kKindTable);
 	servers.AddBool(form::kAttrReorderable, true);
 	servers.AddString(form::kAttrUpdateMsg, kRowCommand);
@@ -567,7 +568,7 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	};
 	const Column columns[] = {
 		{"enabled", "Use", false, false}, {"name", "Server", true, false}, {"info", "Description", true, false}, {"needs_key", "API key?", true, false}, {"status", "Status", true, false},
-		{"id", "", true, true}, {"status_state", "", true, true}, {"status_detail", "", true, true}, {"testing", "", true, true},
+		{"id", "", true, true}, {"status_state", "", true, true}, {"status_detail", "", true, true}, {"testing", "", true, true}, {"usable", "", true, true},
 	};
 	for (const Column& column : columns) {
 		BMessage attributes;
@@ -585,6 +586,9 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 			attributes.AddString(form::kAttrDetailField, "status_detail");
 			attributes.AddString(form::kAttrBusyField, "testing");
 		}
+		// (switched on only with the key that it requires; one that is on can always be switched off)
+		if (std::string(column.name) == "enabled")
+			attributes.AddString(form::kAttrEnabledWhen, "usable=true|enabled=true");
 		attributes.AddInt32(form::kAttrOrder, columnOrder++);
 		schema->AddMessage((std::string(kServers) + "." + column.name).c_str(), &attributes);
 	}

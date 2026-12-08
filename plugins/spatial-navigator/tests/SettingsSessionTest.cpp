@@ -160,6 +160,9 @@ int main(int argc, char** argv)
 	BMessage servers, enabledColumn, idColumn, keyColumn, needsKeyColumn, address, revert, needsKeyField, testButton, key;
 	CHECK(schema.FindMessage("overpass_servers", &servers) == B_OK && strcmp(servers.GetString(form::kAttrKind, ""), form::kKindTable) == 0 && servers.GetBool(form::kAttrReorderable, false));
 	CHECK(schema.FindMessage("overpass_servers.enabled", &enabledColumn) == B_OK && schema.FindMessage("overpass_servers.id", &idColumn) == B_OK && idColumn.GetBool(form::kAttrHidden, false));
+	BMessage useColumn;
+	CHECK(schema.FindMessage("overpass_servers.enabled", &useColumn) == B_OK && strcmp(useColumn.GetString(form::kAttrEnabledWhen, ""), "usable=true|enabled=true") == 0
+		&& rowFirst.GetBool("usable", false));		// (VK Maps needs no key)
 	CHECK(schema.FindMessage("overpass_servers.status", &keyColumn) == B_OK && strcmp(keyColumn.GetString(form::kAttrStateField, ""), "status_state") == 0
 		&& strcmp(keyColumn.GetString(form::kAttrDetailField, ""), "status_detail") == 0 && strcmp(keyColumn.GetString(form::kAttrBusyField, ""), "testing") == 0);
 	CHECK(strcmp(servers.GetString(form::kAttrUpdateMsg, ""), "OVrw") == 0);		// (the table sends a message when another row is selected)
@@ -180,7 +183,7 @@ int main(int argc, char** argv)
 	BMessage keyPart, nextgisRow, nextgisPart;
 	CHECK(rowFirst.FindMessage("overpass_key", &keyPart) == B_OK && !keyPart.GetBool(form::kUpdateEnabled, true) && strcmp(keyPart.GetString(form::kUpdateValue, "x"), "") == 0);
 	CHECK(settings.FindMessage("overpass_servers", 3, &nextgisRow) == B_OK && strcmp(nextgisRow.GetString("id", ""), "nextgis") == 0 && nextgisRow.FindMessage("overpass_key", &nextgisPart) == B_OK
-		&& nextgisPart.GetBool(form::kUpdateEnabled, false));
+		&& nextgisPart.GetBool(form::kUpdateEnabled, false) && !nextgisRow.GetBool("usable", true));		// (it cannot be switched on without its key)
 	CHECK(strlen(rowFirst.GetString("status", "")) > 0 && strcmp(rowFirst.GetString("status_state", "x"), "x") != 0);			// (the status is there: "Not tested" or what the last test found)
 	// the other parts of the row: the address (and the one of the list), and the flag (NextGIS has a place for the key in its address: the flag cannot be changed)
 	BMessage addressPart, flagPart, nextgisFlag;
