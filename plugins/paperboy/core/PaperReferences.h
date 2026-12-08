@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "PaperNomenclature.h"
+#include "PaperWeb.h"
 
 /**
  * @file PaperReferences.h
@@ -36,6 +37,7 @@ struct ReferenceEntry {
 	std::string raw;							///< the entry as one line: the text that Crossref `query.bibliographic` takes
 	std::string doi;							///< bare, lower case
 	std::string arxivId;						///< without the version
+	std::string url;							///< the web address that it prints or links to, other than one of its DOI or arXiv id
 	std::vector<std::string> authors;			///< the family names, in the order of the entry ("van der Maaten")
 	bool etAl = false;							///< the entry says "et al." (there are more authors than the ones that it names)
 	int year = 0;								///< 0 if the entry gives none
@@ -61,6 +63,12 @@ struct ParsedReferences {
 	bool numbered = false;						///< the list is numbered ([1], 1.): the citations are numbers
 	int listPage = 0;							///< the page (1-based) where the list starts, 0 if there is none
 };
+
+/**
+ * @brief Gives the entries what the links of the document over them say: an address (which is exact, where a printed one may be broken by the end of a line), a DOI or an arXiv
+ * id that the text does not print. A link is of the entry that holds the words under it, if just one does; links before the list are none of its.
+ */
+void AttachLinks(ParsedReferences& parsed, const std::vector<DocumentLink>& links);
 
 /**
  * @brief Reads the references of a document from the text of its pages: finds the list (a heading "References", "Bibliography", "Literatur"... near the end), splits and parses

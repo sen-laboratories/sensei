@@ -989,6 +989,39 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file)
 
 
 status_t
+Paperboy::_ReadWebPage(const std::string& address, const std::string& title, WebPage* page)
+{
+	// (a client without the e-mail address of the user: that is for the services that ask for it, not for any site)
+	HttpClient web(UserAgent(""));
+	HttpOptions options;
+	options.accept = "text/html,application/xhtml+xml";
+	options.maxAttempts = 1;
+	options.networkRetries = 1;
+	std::string html;
+	const status_t status = web.Get(address, &html, options);
+	if (status != B_OK) {
+		if (status == B_ENTRY_NOT_FOUND)
+			fSummary = "There is no page at " + address + ": nothing was changed.";
+		else if (status == B_NOT_ALLOWED)
+			fSummary = "The site does not let programs read " + address + ": nothing was changed.";
+		else
+			fSummary = "Could not read " + address + " (" + strerror(status) + "): nothing was changed.";
+		return status;
+	}
+	*page = ParseWebPage(html, address);
+	if (page->title.empty()) {
+		fSummary = "The page at " + address + " does not say what it is: nothing was changed.";
+		return B_BAD_DATA;
+	}
+	if (!PageIsOf(*page, title)) {
+		fSummary = "The page at " + address + " is '" + page->title + "', not '" + title + "': nothing was changed.";
+		return B_MISMATCHED_VALUES;
+	}
+	return B_OK;
+}
+
+
+status_t
 Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite, Paper* looked)
 {
 	fSummary.clear();
@@ -1031,6 +1064,7 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 	};
 
 	status_t status = B_ENTRY_NOT_FOUND;
+	status_t crossref = B_OK;
 	if (!doi.empty())
 		status = lookUp(doi);
 	if (!found && status == B_ENTRY_NOT_FOUND && !arxivId.empty())
@@ -1049,8 +1083,10 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		std::string body;
 		std::vector<CrossrefWork> works;
 		status = fHttp.Get(CrossrefBibliographicUrl(query), &body, options);
-		if (status != B_OK)
+		if (status != B_OK && status != B_ENTRY_NOT_FOUND) {
 			spdlog::info("Crossref did not answer: {}", strerror(status));
+			crossref = status;
+		}
 		if (status == B_OK && ParseCrossrefWorks(body, &works)) {
 			const int match = BestCrossrefMatch(works, title, families, year, kMinTitleSimilarity);
 			spdlog::debug("Crossref: {} works, the match is {} (title '{}', {}, year {})", works.size(), match, title, families.empty() ? std::string() : families.front(), year);
@@ -1059,12 +1095,50 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 			status = B_ENTRY_NOT_FOUND;
 		}
 	}
+	// a work that no index knows can still say what it is: its page on the web (an essay, a post of a lab), where the citation or the user says that it is. Not where a copy of the
+	// work is looked for (looked): a page is none
+	BString address;
+	node.ReadAttrString(attr::kUrl, &address);
+	const bool hasPage = IsWebAddress(address.String()) && !IsIdentifierAddress(address.String());
+	// (a work with an id that an index could not be asked for right now is not taken for a mere page)
+	const bool idPending = (!doi.empty() || !arxivId.empty()) && status != B_ENTRY_NOT_FOUND;
+	if (!found && !idPending && hasPage && looked == NULL && !fSettings.localOnly) {
+		WebPage page;
+		status = _ReadWebPage(address.String(), title, &page);
+		if (status != B_OK)
+			return status;
+		if (!page.doi.empty())
+			lookUp(page.doi);
+		if (!found) {
+			store::EnsureIndex(file);
+			status = store::WriteWebPage(node, page, overwrite);
+			if (status != B_OK) {
+				fSummary = std::string("Could not write the attributes of ") + file.name + ": " + strerror(status);
+				return status;
+			}
+			Paper summary;
+			summary.abstract = page.description;
+			summary.language = page.language;
+			work::KeepAbstract(file, summary, overwrite);
+			reply->AddString(attr::kTitle, page.title.c_str());
+			fSummaryTitle = "Reference enriched (web page)";
+			fSummary = "'" + page.title + "'" + (page.publisher.empty() ? "" : ", " + page.publisher) + ".";
+			spdlog::info("{}: {}", file.name, fSummary);
+			return B_OK;
+		}
+	}
 	if (!found) {
+		const std::string hint = hasPage ? "" : " If it is on the web, enter its address as Source and enrich again.";
+		if (crossref != B_OK) {
+			fSummary = std::string("Crossref, which is asked for the title, did not answer (") + (crossref == B_BUSY ? "it asks to slow down" : strerror(crossref))
+				+ "): try again later." + hint;
+			return crossref;
+		}
 		if (status != B_ENTRY_NOT_FOUND && status != B_OK) {
 			fSummary = Unreachable(status);
 			return status;
 		}
-		fSummary = std::string("No source knows the work '") + (title.empty() ? file.name : title) + "' for sure: nothing was changed.";
+		fSummary = std::string("No source knows the work '") + (title.empty() ? file.name : title) + "' for sure: nothing was changed." + hint;
 		return B_ENTRY_NOT_FOUND;
 	}
 
@@ -1211,7 +1285,9 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 		status = ReadDocumentFacts(path.Path(), kCitationPages, &read);
 		if (status != B_OK)
 			continue;
-		works = CitedWorks(ParseReferences(read.pages), kMaxCitedWorks);
+		ParsedReferences parsed = ParseReferences(read.pages);
+		AttachLinks(parsed, read.links);
+		works = CitedWorks(parsed, kMaxCitedWorks);
 		if (!works.empty()) {
 			facts = read;
 			break;

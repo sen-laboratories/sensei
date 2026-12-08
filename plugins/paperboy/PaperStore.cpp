@@ -289,7 +289,7 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 		spdlog::debug("no authors to write");
 
 	// access: replaced on every run
-	Replace(node, attr::kUrl, SourcePage(paper));
+	PutString(node, attr::kUrl, SourcePage(paper), true);		// (without one, what is there stays: the address that a citation gave)
 	Replace(node, attr::kContentUrl, paper.FullTextUrl());
 	Replace(node, attr::kOaStatus, paper.oaStatus.empty() && paper.fromOpenAlex ? "closed" : paper.oaStatus);
 	if (paper.locations.empty())
@@ -574,6 +574,27 @@ FindLocalFile(const std::string& doi, const entry_ref& near, entry_ref* found)
 
 
 status_t
+WriteWebPage(BNode& node, const WebPage& page, bool overwrite)
+{
+	status_t result = node.InitCheck();
+	if (result != B_OK)
+		return result;
+	result = PutString(node, attr::kUrl, page.url, true);
+	if (result != B_OK)
+		return result;
+	PutString(node, attr::kTitle, page.title, overwrite);
+	PutString(node, attr::kCreator, Join(page.authors), overwrite);
+	PutString(node, attr::kPublisher, page.publisher, overwrite);
+	PutString(node, attr::kLanguage, page.language, overwrite);
+	const time_t date = ParseDate(page.date);
+	if (date != (time_t) -1 && (overwrite || !HasValue(node, attr::kDate)))
+		node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date));
+	node.Sync();
+	return B_OK;
+}
+
+
+status_t
 WriteWork(BNode& node, const WorkFields& fields)
 {
 	status_t result = node.InitCheck();
@@ -584,6 +605,7 @@ WriteWork(BNode& node, const WorkFields& fields)
 	PutString(node, attr::kIdentifier, fields.doi, false);
 	PutString(node, attr::kArxivId, fields.arxivId, false);
 	PutString(node, attr::kBibliographicCitation, fields.citation, false);
+	PutString(node, attr::kUrl, fields.url, false);
 	if (fields.year > 0 && !HasValue(node, attr::kDate)) {
 		time_t date = ParseDate(std::to_string(fields.year));
 		if (date != (time_t) -1)

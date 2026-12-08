@@ -1059,6 +1059,7 @@ ParseReferenceEntry(const std::string& text)
 	std::vector<std::string> arxiv = FindArxivIds(raw);
 	if (!arxiv.empty())
 		entry.arxivId = arxiv[0];
+	entry.url = CitedAddress(raw);
 
 	// the year and the title are looked for in the text without addresses and without the day it was read ("Accessed 10 September 2026"); the positions are those of this text
 	std::string clean = WithoutAddresses(raw);
@@ -1533,6 +1534,7 @@ TakeWork(const ReferenceEntry& from, ReferenceEntry* entry)
 	entry->title = from.title;
 	entry->doi = from.doi;
 	entry->arxivId = from.arxivId;
+	entry->url = from.url;
 }
 
 /** "ibid.", "idem" and "op. cit." point at entries before them */
@@ -2012,6 +2014,61 @@ ParseReferences(const std::vector<std::string>& pages)
 			FindNumberedCitations(pageTexts[p], (int) p + 1, parsed, index, "(", &parsed.citations);
 	}
 	return parsed;
+}
+
+
+void
+AttachLinks(ParsedReferences& parsed, const std::vector<DocumentLink>& links)
+{
+	if (parsed.listPage == 0 || parsed.entries.empty())
+		return;
+	std::vector<std::string> texts;
+	for (const ReferenceEntry& entry : parsed.entries)
+		texts.push_back(" " + FoldName(entry.raw) + " ");
+	for (const DocumentLink& link : links) {
+		if (link.page < parsed.listPage || !IsWebAddress(link.uri))
+			continue;
+		// (a link over a whole entry covers its number in the list, "[4]" or "4.", which the entry does not have)
+		std::string words = link.text;
+		size_t at = words.find_first_not_of(' ');
+		if (at != std::string::npos && words[at] == '[') {
+			const size_t close = words.find(']', at);
+			if (close != std::string::npos && close - at < 16)
+				words.erase(0, close + 1);
+		} else if (at != std::string::npos) {
+			size_t end = at;
+			while (end < words.size() && IsDigit(words[end]) && end - at < 4)
+				end++;
+			if (end > at && end + 1 < words.size() && (words[end] == '.' || words[end] == ')') && words[end + 1] == ' ')
+				words.erase(0, end + 1);
+		}
+		// (a few letters are in many entries: "arXiv", "doi")
+		const std::string anchor = FoldName(words);
+		if (anchor.size() < 8)
+			continue;
+		int found = -1, hits = 0;
+		for (size_t i = 0; i < texts.size(); i++) {
+			if (texts[i].find(anchor) != std::string::npos) {
+				found = (int) i;
+				hits++;
+			}
+		}
+		if (hits != 1)
+			continue;
+		ReferenceEntry& entry = parsed.entries[found];
+		const std::string host = HostOf(link.uri);
+		if (host == "doi.org" || host == "dx.doi.org") {
+			const std::vector<std::string> dois = FindDois(link.uri);
+			if (entry.doi.empty() && !dois.empty())
+				entry.doi = dois.front();
+		} else if (host == "arxiv.org") {
+			const std::vector<std::string> ids = FindArxivIds("arXiv:" + link.uri.substr(link.uri.rfind('/') + 1));
+			if (entry.arxivId.empty() && !ids.empty())
+				entry.arxivId = ids.front();
+		} else if (!IsIdentifierAddress(link.uri)) {
+			entry.url = CleanAddress(link.uri);
+		}
+	}
 }
 
 }	// namespace paperboy

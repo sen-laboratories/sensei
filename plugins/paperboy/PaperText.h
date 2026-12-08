@@ -9,6 +9,8 @@
 
 #include <SupportDefs.h>
 
+#include "PaperWeb.h"
+
 /** What can be read from the beginning of a document without asking anybody: the fields of the document and the text of the first pages. */
 struct DocumentFacts {
 	/** the text of each page that was read (the first pages) */
@@ -19,6 +21,8 @@ struct DocumentFacts {
 	std::string infoTitle;
 	/** the biggest text of the first page, which is the title of a paper more often than not */
 	std::string headline;
+	/** the links to the web of the pages that were read, with the words under them */
+	std::vector<paperboy::DocumentLink> links;
 	int pageCount = 0;
 };
 

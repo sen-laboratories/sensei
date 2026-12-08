@@ -66,6 +66,8 @@ AddWork(BMessage* item, const ReferenceEntry& entry)
 		item->AddString(attr::kIdentifier, entry.doi.c_str());
 	if (!entry.arxivId.empty())
 		item->AddString(attr::kArxivId, entry.arxivId.c_str());
+	if (!entry.url.empty())
+		item->AddString(attr::kUrl, entry.url.c_str());
 	if (!entry.raw.empty())
 		item->AddString(attr::kBibliographicCitation, entry.raw.c_str());
 }
@@ -130,6 +132,7 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, boo
 		fields.doi = item.GetString(attr::kIdentifier, "");
 		fields.arxivId = item.GetString(attr::kArxivId, "");
 		fields.citation = item.GetString(attr::kBibliographicCitation, "");
+		fields.url = item.GetString(attr::kUrl, "");
 		fields.year = item.GetInt32(relation::kYear, 0);
 		const char* authors = item.GetString(attr::kCreator, "");
 		fields.authors = sen::list::Split(authors, attr::kListSeparator);

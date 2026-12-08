@@ -96,6 +96,8 @@ private:
 	 * or, with the setting `choose`, the user is asked in a window (sen::ChooseCandidate).
 	 * @return B_OK, B_ENTRY_NOT_FOUND if no paper matches, B_CANCELED if the user did not choose
 	 */
+	/** reads the page of a work and checks that it is the one with this title; fSummary says what is wrong */
+	status_t					_ReadWebPage(const std::string& address, const std::string& title, paperboy::WebPage* page);
 	status_t					_FindByTitle(const DocumentFacts& facts, paperboy::Reference* paper);
 	/**
 	 * The paper in the other sources, when OpenAlex does not know it: at arXiv by an identifier that the document names; then by the title at Semantic Scholar,

@@ -49,15 +49,42 @@ AppendLine(fz_context* ctx, fz_buffer* buffer, const fz_stext_line* line)
  * Plain C inside fz_try: MuPDF reports errors with longjmp, which would skip destructors.
  * @return 1 if the page was read, 0 if not
  */
+/** the words of a page whose middle is inside a box: those under a link */
+std::string
+TextUnder(const fz_stext_page* page, fz_rect box)
+{
+	std::string text;
+	for (const fz_stext_block* block = page->first_block; block != NULL; block = block->next) {
+		if (block->type != FZ_STEXT_BLOCK_TEXT)
+			continue;
+		for (const fz_stext_line* line = block->u.t.first_line; line != NULL; line = line->next) {
+			bool any = false;
+			for (const fz_stext_char* at = line->first_char; at != NULL; at = at->next) {
+				const float x = (at->quad.ul.x + at->quad.lr.x) / 2, y = (at->quad.ul.y + at->quad.lr.y) / 2;
+				if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1)
+					continue;
+				if (!any && !text.empty())
+					text += ' ';
+				any = true;
+				char bytes[8];
+				text.append(bytes, fz_runetochar(bytes, at->c));
+			}
+		}
+	}
+	return text;
+}
+
 int
-ReadPage(fz_context* ctx, fz_document* doc, int number, fz_buffer* text, fz_buffer* headline)
+ReadPage(fz_context* ctx, fz_document* doc, int number, fz_buffer* text, fz_buffer* headline, std::vector<paperboy::DocumentLink>* links)
 {
 	fz_page* page = NULL;
+	fz_link* list = NULL;
 	fz_stext_page* structured = NULL;
 	fz_output* out = NULL;
 	int ok = 1;
 
 	fz_var(page);
+	fz_var(list);
 	fz_var(structured);
 	fz_var(out);
 
@@ -69,6 +96,12 @@ ReadPage(fz_context* ctx, fz_document* doc, int number, fz_buffer* text, fz_buff
 		fz_print_stext_page_as_text(ctx, out, structured);
 		fz_close_output(ctx, out);
 		fz_append_byte(ctx, text, '\n');
+
+		list = fz_load_links(ctx, page);
+		for (fz_link* link = list; link != NULL; link = link->next) {
+			if (link->uri != NULL && fz_is_external_link(ctx, link->uri))
+				links->push_back({number + 1, link->uri, TextUnder(structured, link->rect)});
+		}
 
 		if (headline != NULL) {
 			float biggest = 0;
@@ -99,6 +132,7 @@ ReadPage(fz_context* ctx, fz_document* doc, int number, fz_buffer* text, fz_buff
 	}
 	fz_always(ctx) {
 		fz_drop_output(ctx, out);
+		fz_drop_link(ctx, list);
 		fz_drop_stext_page(ctx, structured);
 		fz_drop_page(ctx, page);
 	}
@@ -189,7 +223,7 @@ ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts)
 		fz_try(ctx) {
 			text = fz_new_buffer(ctx, 8192);
 			headline = number == 0 ? fz_new_buffer(ctx, 256) : NULL;
-			ok = ReadPage(ctx, doc, number, text, headline);
+			ok = ReadPage(ctx, doc, number, text, headline, &facts->links);
 		}
 		fz_catch(ctx) {
 			ok = 0;

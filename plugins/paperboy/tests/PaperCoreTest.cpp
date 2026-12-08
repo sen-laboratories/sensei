@@ -98,6 +98,17 @@ TestDoi()
 	CHECK(FindDois("doi10.1016/j.cell.2020.01.001 follows").size() == 1);
 	CHECK(FindDois("no numbers here").empty());
 	CHECK(FindDois("a 210.1234/abc is no doi").empty());
+	// a DOI broken at a line break is put together again; one that the text breaks off for good is none
+	CHECK_EQ(FindDois("Aug. 2025. DOI: 10.48550/ar Xiv.2507.23181 .").front(), "10.48550/arxiv.2507.23181");
+	CHECK_EQ(FindDois("in: Handbook, doi:10.1007/978- 3-540-92673-3_10.").front(), "10.1007/978-3-540-92673-3_10");
+	CHECK_EQ(FindDois("doi:10.1109/ICSE.\n2019.00012").front(), "10.1109/icse.2019.00012");
+	CHECK(FindDois("ISBN: 0-8186-8221-3, DOI:10.1109/CSSRE. ").empty());
+	CHECK(FindDois("DOI:10.1109/CSSRE. 1997.").empty());
+	CHECK(FindDois("DOI:10.1109/CSSRE. \n \nJournal Articles [8]").empty());
+	CHECK(FindDois("doi:10.1007/978- and more").empty());
+	CHECK(FindDois("https://doi.org/10.1145/_ and more").empty());
+	CHECK(FindDois("(doi:10.1007/978-3-540-92673-3_10).").size() == 1);
+	CHECK(ParseReferenceEntry("Cusick, J., & Fine, M., \"Guiding Reengineering with the Operational Profile\", 1997, ISBN: 0-8186-8221-3, DOI:10.1109/CSSRE.").doi.empty());
 
 	// a long text must not overflow anything
 	std::string big(2000000, 'x');
@@ -948,6 +959,72 @@ TestFoldName()
 	CHECK_EQ(FoldName("\xE6\x9D\x8E"), "\xE6\x9D\x8E");			// (other scripts stay)
 }
 
+/** works on the web: the addresses that citations give, and what a page says of itself */
+static void
+TestWeb()
+{
+	CHECK_EQ(CitedAddress("J. Doe, A post, 2025. URL https://example.org/posts/a-post/."), "https://example.org/posts/a-post/");
+	CHECK_EQ(CitedAddress("J. Doe, A post. URL: http: //link.springer.com/10.1007/978-3_10. doi:10.1007/978-3_10."), "http://link.springer.com/10.1007/978-3_10");
+	CHECK_EQ(CitedAddress("A post (https://example.org/a_(b)), 2025."), "https://example.org/a_(b)");
+	CHECK_EQ(CitedAddress("A post https://example.org/p?id=3&utm_source=x#top 2025."), "https://example.org/p?id=3");
+	CHECK_EQ(CitedAddress("A paper. doi: https://doi.org/10.1126/science.aeg1895, https://arxiv.org/abs/2003.02320"), "");
+	CHECK_EQ(CitedAddress("A post. https://example.org/a-very- long-address"), "");
+	CHECK_EQ(ParseReferenceEntry("J. Doe, A post about things, 2025. URL https://example.org/post.").url, "https://example.org/post");
+
+	// the links over the entries of a list
+	ParsedReferences parsed;
+	parsed.listPage = 3;
+	parsed.entries = ParseReferenceList("[1] J. Pachocki, An alien mind, Sep. 2026.\n[2] A. Smith, Another matter entirely, 2025.\n[3] B. Roe, A third thing to read, 2024.\n");
+	AttachLinks(parsed, {{3, "https://openai.com/index/an-alien-mind/", "An alien mind"},
+		{3, "https://doi.org/10.1126/science.aam9744", "Another matter entirely"},
+		{3, "https://arxiv.org/abs/2412.08905v2", "A third thing to read"},
+		{3, "https://example.org/", "thing"},					// too short to tell
+		{2, "https://example.org/body", "An alien mind"}});		// before the list
+	CHECK_EQ(parsed.entries[0].url, "https://openai.com/index/an-alien-mind/");
+	CHECK_EQ(parsed.entries[1].doi, "10.1126/science.aam9744");
+	CHECK(parsed.entries[1].url.empty());
+	CHECK_EQ(parsed.entries[2].arxivId, "2412.08905");
+	// a link over a whole entry, its number included
+	AttachLinks(parsed, {{4, "https://example.org/whole", "[2] A. Smith, Another matter entirely, 2025."},
+		{4, "https://example.org/dotted", "3. B. Roe, A third thing to read, 2024."}});
+	CHECK_EQ(parsed.entries[1].url, "https://example.org/whole");
+	CHECK_EQ(parsed.entries[2].url, "https://example.org/dotted");
+
+	// what a page declares
+	WebPage page = ParseWebPage("<html lang=\"en-US\"><head><title>An Alien Mind | OpenAI</title>"
+		"<meta property=\"og:title\" content=\"An Alien Mind\"><meta property=\"og:site_name\" content=\"OpenAI\">"
+		"<meta name=\"description\" content=\"Jakub reflects &amp; calls for it&#x2019;s safeguards.\">"
+		"<link rel=\"canonical\" href=\"https://openai.com/index/an-alien-mind/\">"
+		"<script>var s = '<meta property=\"og:title\" content=\"Wrong\">';</script></head><body>text</body></html>",
+		"https://www.openai.com/de-DE/index/an-alien-mind/?utm_source=x");
+	CHECK_EQ(page.title, "An Alien Mind");
+	CHECK_EQ(page.publisher, "OpenAI");
+	CHECK_EQ(page.language, "en");
+	CHECK_EQ(page.url, "https://openai.com/index/an-alien-mind/");
+	CHECK_EQ(page.description, "Jakub reflects & calls for it\xE2\x80\x99s safeguards.");
+	CHECK(page.authors.empty() && page.date.empty());
+	CHECK(PageIsOf(page, "An alien mind"));
+	CHECK(!PageIsOf(page, "An alien structure"));
+
+	page = ParseWebPage("<head><script type='application/ld+json'>{\"@graph\":[{\"@type\":\"WebSite\",\"name\":\"S\"},{\"@type\":\"BlogPosting\",\"headline\":\"When AI builds itself\","
+		"\"author\":[{\"@type\":\"Person\",\"name\":\"Marina Favaro\"},{\"name\":\"Jack Clark\"}],\"datePublished\":\"2026-06-04T10:00:00Z\",\"publisher\":{\"name\":\"A Lab\"}}]}</script>"
+		"<link rel=canonical href=\"https://elsewhere.example.com/x\"></head>", "https://lab.example.org/when-ai");
+	CHECK_EQ(page.title, "When AI builds itself");
+	CHECK(page.authors.size() == 2 && page.authors[1] == "Jack Clark");
+	CHECK_EQ(page.date, "2026-06-04");
+	CHECK_EQ(page.publisher, "A Lab");
+	CHECK_EQ(page.url, "https://lab.example.org/when-ai");		// (a page cannot move the work to another host)
+	CHECK(PageIsOf(page, "When AI builds itself: our progress, and its implications"));
+
+	page = ParseWebPage("<head><title>A report - The Site</title><meta property=\"og:site_name\" content=\"The Site\"><meta name=\"citation_doi\" content=\"10.5281/zenodo.123\"></head>",
+		"https://example.org/r");
+	CHECK_EQ(page.title, "A report");
+	CHECK_EQ(page.doi, "10.5281/zenodo.123");
+	CHECK(ParseWebPage("%PDF-1.7 ...", "https://example.org/x.pdf").title.empty());
+	CHECK(ParseWebPage("<head><script type=\"application/ld+json\">{broken</script><meta property=\"og:title\" content=\"T\"", "https://example.org/").title == "T");
+}
+
+
 /** the words of scholarly citing: no names, no titles */
 static void
 TestNomenclature()
@@ -1355,7 +1432,7 @@ void
 TestCitedWorks()
 {
 	using namespace paperboy;
-	CHECK_EQ(WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. doi:10.1000/ABC")), "doi:10.1000/abc");
+	CHECK_EQ(WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. doi:10.1000/ABC1")), "doi:10.1000/abc1");
 	CHECK_EQ(WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. arXiv:1706.03762v2")), "arxiv:1706.03762");
 	const std::string hashed = WorkKey(ParseReferenceEntry("Doe, J. (2019). A title. Journal 1, 2-3."));
 	CHECK(hashed.rfind("ref:", 0) == 0 && hashed.size() == 4 + 16);
@@ -1521,6 +1598,7 @@ main(int argc, char** argv)
 	TestFoldName();
 	TestReferenceEntries();
 	TestNomenclature();
+	TestWeb();
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
 	TestSourcePage();

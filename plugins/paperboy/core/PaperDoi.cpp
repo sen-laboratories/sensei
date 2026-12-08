@@ -83,6 +83,41 @@ IsDoiShape(const std::string& doi)
 	return doi.size() - (i + 1) >= 2;
 }
 
+/**
+ * A DOI in running text that the text itself breaks off ("DOI:10.1109/CSSRE.", "10.1007/978- 3-540..."): a part of one is no DOI, and would be another work or none. @p raw is what
+ * stood there, @p doi what is left of it: it ends in a hyphen or an underscore, or has no digit after the slash.
+ */
+bool
+IsCutOff(std::string raw, const std::string& doi)
+{
+	while (!raw.empty() && (raw.back() == '.' || raw.back() == ',' || raw.back() == ';' || raw.back() == ':' || raw.back() == ')'))
+		raw.pop_back();
+	if (!raw.empty() && (raw.back() == '-' || raw.back() == '_'))
+		return true;
+	return std::none_of(doi.begin() + doi.find('/'), doi.end(), IsDigit);
+}
+
+/**
+ * Whether @p rest, the word after a DOI that is cut off, is the rest of it: the DOI was broken at a line break ("10.48550/ar Xiv.2507.23181", "10.1007/978- 3-540-92673-3_10",
+ * "10.1109/ICSE. 2019.00012"). A year or a page number after a DOI that is simply incomplete is not.
+ */
+bool
+Continues(const std::string& fragment, std::string rest)
+{
+	while (!rest.empty() && (rest.back() == '.' || rest.back() == ',' || rest.back() == ';' || rest.back() == ':' || rest.back() == ')'))
+		rest.pop_back();
+	if (fragment.empty() || rest.compare(0, 3, "10.") == 0 || std::none_of(rest.begin(), rest.end(), IsDigit))
+		return false;
+	const char last = fragment.back();
+	if (last == '-' || last == '_' || last == '/')
+		return true;
+	if (std::all_of(rest.begin(), rest.end(), IsDigit))
+		return false;
+	if (last == '.')
+		return IsDigit(rest.front()) && rest.find('.') != std::string::npos;
+	return IsAlnum(last);
+}
+
 }	// namespace
 
 
@@ -140,8 +175,22 @@ FindDois(const std::string& text)
 		size_t end = start;
 		while (end < text.size() && IsDoiChar(text[end]))
 			end++;
-		std::string doi = NormalizeDoi(text.substr(start, end - start));
-		if (doi.empty())
+		std::string raw = text.substr(start, end - start);
+		std::string doi = NormalizeDoi(raw);
+		bool cut = doi.empty() || IsCutOff(raw, doi);
+		if (cut && raw.find('/') != std::string::npos && end < text.size() && (text[end] == ' ' || text[end] == '\n')) {
+			size_t stop = end + 1;
+			while (stop < text.size() && IsDoiChar(text[stop]))
+				stop++;
+			const std::string rest = text.substr(end + 1, stop - end - 1);
+			if (Continues(raw, rest)) {
+				raw += rest;
+				doi = NormalizeDoi(raw);
+				cut = doi.empty() || IsCutOff(raw, doi);
+				end = stop;
+			}
+		}
+		if (cut)
 			continue;
 		if (std::find(found.begin(), found.end(), doi) == found.end())
 			found.push_back(doi);

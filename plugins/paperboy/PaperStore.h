@@ -12,6 +12,7 @@
 #include <Node.h>
 
 #include "PaperModel.h"
+#include "PaperWeb.h"
 
 /**
  * The attributes of the file: reading what is there and writing what was found. Everything about BFS is here, so that the
@@ -98,7 +99,11 @@ struct WorkFields {
 	std::string doi;
 	std::string arxivId;
 	std::string citation;						///< the entry as it stands in the list
+	std::string url;							///< where the entry says that it is on the web
 };
+
+/** @brief Writes what the page of a work on the web says into the attributes of its Reference: fills what is missing; the address is the one that the page calls its own. */
+status_t WriteWebPage(BNode& node, const WebPage& page, bool overwrite);
 
 /** @brief Writes the fields into the attributes of a Reference that was just made (what is empty is not written; what is there is kept). */
 status_t WriteWork(BNode& node, const WorkFields& fields);

@@ -87,6 +87,8 @@ PrintItems(const BMessage& reply)
 		}
 		if (item.HasString(paperboy::relation::kSection))
 			printf("  %s", item.GetString(paperboy::relation::kSection, ""));
+		if (item.HasString(paperboy::attr::kUrl))
+			printf("  <%s>", item.GetString(paperboy::attr::kUrl, ""));
 		printf("\n");
 	}
 }
