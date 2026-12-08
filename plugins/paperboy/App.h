@@ -36,6 +36,8 @@ private:
 	status_t					_Handle(BMessage* message);
 	void						_OpenCited(const entry_ref& target, int32 page);
 	void						_Notify(const entry_ref& file, status_t result, const std::string& headline, const std::string& text);
+	/** Enrich() with its notifications: from the menu, and after the citations of a paper that was never looked up. @p ref follows a rename. */
+	status_t					_Enrich(entry_ref* ref, BMessage* reply, bool wipe);
 	Paperboy*					_Service();
 	/** the settings as they are now: an instance that the server asks may have been started before the user changed them (not for a run from the command line) */
 	void						_ReloadSettings();

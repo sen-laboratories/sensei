@@ -60,11 +60,14 @@ public:
 	/** The References of the cited works that the server asks for (sensei::cmd::kMaterialise). */
 	status_t					Materialise(const entry_ref& file, const BMessage& request, BMessage* reply);
 
+	/** Whether the paper of a file was never looked up (and may be: not with the setting `local_only`, and not a Reference, which is the work). */
+	bool						NeedsEnrichment(const entry_ref& file);
+
 	const paperboy::Settings&	GetSettings() const { return fSettings; }
 
 	/** What the last request found or why it found nothing, in a sentence for people (a notification, a reply detail). */
 	const std::string&			Summary() const { return fSummary; }
-	/** The headline of the notification for it: "Paper enriched", "Title from the document" or "Paper not enriched". */
+	/** The headline of the notification for it: "Paper enriched (OpenAlex)" (where it was found), "Title from the document" or "Paper not enriched". */
 	const std::string&			SummaryTitle() const { return fSummaryTitle; }
 
 	/** Writes the title page as the thumbnail of the file, replacing one that is there (--thumbnail). @return B_OK, or why not */

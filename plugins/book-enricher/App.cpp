@@ -176,7 +176,7 @@ void App::RefsReceived(BMessage *message)
     else if (result != B_OK)
         fExitCode = 1;
     else if (!fAuto)
-        sensei::Notify("SEN Book Enricher", "Book enriched", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
+        sensei::Notify("SEN Book Enricher", "Book enriched (OpenLibrary)", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
 
     reply.AddInt32(sensei::key::kResult, result);
     reply.AddString(sen::key::kDetail, strerror(result));

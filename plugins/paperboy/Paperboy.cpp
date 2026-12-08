@@ -70,6 +70,20 @@ constexpr double kMinTitleSimilarity = 0.85;
 /** DOIs from the pages after the first one: only the first few, they are most likely cited papers */
 constexpr size_t kMaxLaterDois = 2;
 
+/** "Paper enriched (OpenAlex)": the headline says where the data comes from */
+std::string
+EnrichedTitle(const char* what, const Paper& paper)
+{
+	const char* const kServiceLabels[][2] = {{"openalex", "OpenAlex"}, {service::kArxiv, "arXiv"}, {service::kSemanticScholar, "Semantic Scholar"},
+		{service::kDblp, "DBLP"}};
+	for (const auto& label : kServiceLabels) {
+		if (paper.service == label[0])
+			return std::string(what) + " (" + label[1] + ")";
+	}
+	return what;
+}
+
+
 void
 AddCandidate(std::vector<std::pair<std::string, const char*>>* list, const std::string& doi, const char* source)
 {
@@ -628,6 +642,18 @@ Paperboy::Identify(const entry_ref& file, BMessage* reply)
 }
 
 
+bool
+Paperboy::NeedsEnrichment(const entry_ref& file)
+{
+	if (fSettings.localOnly || store::IsReference(file))
+		return false;
+	// (what the plugin has found out of a file is in its state: a file that was looked up, found or not, is not looked up again on its own)
+	BNode node(&file);
+	attr_info info;
+	return node.InitCheck() == B_OK && node.GetAttrInfo(attr::kState, &info) != B_OK;
+}
+
+
 status_t
 Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 {
@@ -647,6 +673,12 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	for (const Candidate& candidate : candidates) {
 		Paper attempt;
 		status_t status = _LookUp(candidate.doi, &attempt, true);
+		// a DOI of a later page is most often that of a cited work: it is the paper of the file only if the first page says its title
+		if (status == B_OK && std::string(candidate.source) == source::kLaterPage
+			&& (facts.pages.empty() || !TitleIsIn(facts.pages.front(), attempt.title))) {
+			spdlog::info("{} is cited, not the paper of the file", candidate.doi);
+			continue;
+		}
 		if (status == B_OK) {
 			paper = attempt;
 			doiSource = candidate.source;
@@ -798,15 +830,9 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
 	reply->AddString(attr::kTitle, paper.title.c_str());
-	fSummaryTitle = "Paper enriched";
-	const char* const kServiceLabels[][2] = {{service::kArxiv, "arXiv"}, {service::kSemanticScholar, "Semantic Scholar"}, {service::kDblp, "DBLP"}};
-	std::string found_at;
-	for (const auto& label : kServiceLabels) {
-		if (paper.service == label[0])
-			found_at = std::string(", found at ") + label[1];
-	}
+	fSummaryTitle = EnrichedTitle("Paper enriched", paper);
 	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
-		+ (paper.fromOpenAlex ? ", " + std::to_string(references.size()) + " cited works" : found_at)
+		+ (paper.fromOpenAlex ? ", " + std::to_string(references.size()) + " cited works" : std::string())
 		+ (hasReference ? std::string(madeReference ? ", Reference made" : ", Reference found") : std::string())
 		+ (authors > 0 ? ", " + std::to_string(authors) + (authors == 1 ? " author" : " authors") : "")
 		+ (institutions > 0 ? " and " + std::to_string(institutions) + (institutions == 1 ? " new institution" : " new institutions") : "")
@@ -1054,7 +1080,7 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
-	fSummaryTitle = "Reference enriched";
+	fSummaryTitle = EnrichedTitle("Reference enriched", paper);
 	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus) + ".";
 	spdlog::info("{}: {}", file.name, fSummary);
 	return B_OK;

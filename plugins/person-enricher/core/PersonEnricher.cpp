@@ -207,7 +207,10 @@ PersonEnricher::_Get(const std::string& url, const char* accept, long maxAgeSeco
 {
 	int status = 0;
 	body->clear();
-	return fHttpGet(url, accept, maxAgeSeconds, body, &status) && !body->empty() && (status == 0 || (status >= 200 && status < 300));
+	const bool got = fHttpGet(url, accept, maxAgeSeconds, body, &status) && !body->empty() && (status == 0 || (status >= 200 && status < 300));
+	if (got && !fAsking.empty() && std::find(fAnswered.begin(), fAnswered.end(), fAsking) == fAnswered.end())
+		fAnswered.push_back(fAsking);
+	return got;
 }
 
 
@@ -287,6 +290,7 @@ PersonEnricher::Enrich(PersonProfile* profile, bool forceWipe)
 	for (const std::string& id : fSettings.ServiceOrder()) {
 		if (!fSettings.Uses(id))
 			continue;
+		fAsking = id;
 		if (id == "email") {
 			_WithBestPhoto(profile, [this, profile]() {
 				// Libravatar -> Gravatar by the e-mail address; or, without one, a link to a Gravatar profile or avatar
@@ -310,6 +314,7 @@ PersonEnricher::Enrich(PersonProfile* profile, bool forceWipe)
 	}
 
 	// the posts, from the first service of the list that has them
+	fAsking.clear();
 	_EnrichFromFeed(profile);
 
 	return profile->HasAvatar() || profile->HasProfileData();

@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "PaperNomenclature.h"
+
 /**
  * @file PaperReferences.h
  * @brief The references of a paper from the text of its PDF: the entries of the reference list, and the places in the text that cite them, with the pinpoints
@@ -39,6 +41,7 @@ struct ReferenceEntry {
 	int year = 0;								///< 0 if the entry gives none
 	std::string yearSuffix;						///< "a" for 2010a
 	std::string title;							///< "" if it could not be told
+	BackReference backReference = BackReference::kNone;	///< "ibid.", "op. cit.": ParseReferenceList() fills the entry from the one that it points to
 
 	/** "Vaswani et al. 2017", "Smith and Jones 2010a", "Garfield 2003": for the menus, before there is more than that */
 	std::string Label() const;

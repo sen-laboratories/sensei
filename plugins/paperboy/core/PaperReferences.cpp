@@ -37,6 +37,35 @@ bool IsLetter(char c) { return std::isalpha((unsigned char) c) || (unsigned char
 /** a capital, or a letter that is not ASCII (a name may start with Ł or Š: whether it is one is not told here) */
 bool IsCapital(char c) { return IsUpperAscii(c) || (unsigned char) c >= 0x80; }
 
+/** the bytes of the capital letter at @p at: 1 for "A", 2 for "É" or "Ł" (Latin-1 and Latin Extended-A), 0 if there is none */
+size_t
+CapitalLength(const std::string& text, size_t at)
+{
+	if (at >= text.size())
+		return 0;
+	if (IsUpperAscii(text[at]))
+		return 1;
+	const unsigned char lead = text[at];
+	if (at + 1 >= text.size() || lead < 0xC3 || lead > 0xC5)
+		return 0;
+	return lead != 0xC3 || (unsigned char) text[at + 1] <= 0x9E ? 2 : 0;
+}
+
+/** a word that can be part of a name: capitalized, or with the particle in front of it ("d’Amato", "l'Huillier") */
+bool
+StartsName(const std::string& word)
+{
+	if (word.empty())
+		return false;
+	if (IsCapital(word[0]))
+		return true;
+	if (word[0] != 'd' && word[0] != 'l')
+		return false;
+	if (word.compare(1, 1, "'") == 0)
+		return CapitalLength(word, 2) > 0;
+	return word.compare(1, 3, "\xE2\x80\x99") == 0 && CapitalLength(word, 4) > 0;
+}
+
 std::string
 Trim(const std::string& text)
 {
@@ -168,14 +197,15 @@ IsInitials(std::string word)
 {
 	while (!word.empty() && (word.back() == ',' || word.back() == ';'))
 		word.pop_back();
-	if (word.empty() || word.size() > 6)
+	if (word.empty() || word.size() > 8)
 		return false;
 	int letters = 0;
 	for (size_t i = 0; i < word.size(); i++) {
-		char c = word[i];
-		if (IsUpperAscii(c))
+		const size_t capital = CapitalLength(word, i);
+		if (capital > 0) {
 			letters++;
-		else if (c != '.' && c != '-')
+			i += capital - 1;
+		} else if (word[i] != '.' && word[i] != '-')
 			return false;
 	}
 	return letters > 0 && letters <= 4;
@@ -584,7 +614,7 @@ IsFamilyOnly(const std::string& segment)
 	for (const std::string& word : words) {
 		if (IsParticle(word))
 			continue;
-		if (!IsCapital(word[0]) || IsInitials(word))
+		if (!StartsName(word) || IsInitials(word))
 			return false;
 		capitals++;
 	}
@@ -599,7 +629,7 @@ IsGivenNames(const std::string& segment)
 	if (words.empty() || words.size() > 4)
 		return false;
 	for (const std::string& word : words) {
-		if (!IsCapital(word[0]) && !IsParticle(word))
+		if (!StartsName(word) && !IsParticle(word))
 			return false;
 	}
 	return true;
@@ -635,8 +665,8 @@ AuthorsOfBlock(std::string block, bool* etAl)
 {
 	std::vector<std::string> authors;
 	block = Trim(block);
-	// "et al." and "and others" end the list
-	for (const char* marker : {" et al", ",et al", " and others", " u. a", " und andere"}) {
+	// "et al." ends the list (its other forms were written that way before, see WithEtAl)
+	for (const char* marker : {" et al", ",et al"}) {
 		size_t at = block.find(marker);
 		if (at != std::string::npos) {
 			block = block.substr(0, at);
@@ -794,17 +824,20 @@ EndsSentence(const std::string& text, size_t dot)
 	if (dot + 1 < text.size() && text[dot + 1] != ' ')
 		return false;
 	if (text[dot] != '.')
-		return true;
+	{
+		// ("Bam! born-again networks" goes on; "...a language model? arXiv preprint" and "...? in Proceedings" do not)
+		const size_t next = dot + 2;
+		const bool venue = StartsWith(text, "arXiv", next) || StartsWith(text, "bioRxiv", next) || StartsWith(text, "medRxiv", next) || StartsWith(text, "in:", next)
+			|| (StartsWith(text, "in ", next) && next + 3 < text.size() && IsCapital(text[next + 3]));
+		return !(next < text.size() && IsLowerAscii(text[next]) && !venue);
+	}
 	size_t start = dot;
 	while (start > 0 && IsLetter(text[start - 1]))
 		start--;
 	std::string word = text.substr(start, dot - start);
-	if (word.size() == 1 && IsUpperAscii(word[0]))
+	if (!word.empty() && CapitalLength(word, 0) == word.size())
 		return false;						// an initial
-	std::string lower = LowerAscii(word);
-	if (lower == "vs" || lower == "dr" || lower == "prof" || lower == "st" || lower == "jr" || lower == "sr" || lower == "eds" || lower == "ed" || lower == "no" || lower == "vol")
-		return false;
-	return true;
+	return !IsAbbreviationDot(text, dot);
 }
 
 /** Vancouver: "Vaswani A, Shazeer N, Parmar N, et al. Attention is all you need..." the end of the author block, if the entry has one like it, else npos */
@@ -824,11 +857,8 @@ FindVancouverAuthorEnd(const std::string& text)
 			return std::string::npos;
 	}
 	std::string head = text.substr(0, dot);
-	bool etAl = false;
-	if (head.size() > 6 && head.compare(head.size() - 6, 6, ", et al") == 0) {
-		head = head.substr(0, head.size() - 6);
-		etAl = true;
-	}
+	if (head.size() > 6 && head.compare(head.size() - 6, 6, " et al") == 0)
+		head = TrimPunctuation(head.substr(0, head.size() - 6));
 	std::vector<std::string> names = SplitOn(head, ',');
 	if (names.empty())
 		return std::string::npos;
@@ -843,7 +873,6 @@ FindVancouverAuthorEnd(const std::string& text)
 		if (!IsCapital(words[0][0]))
 			return std::string::npos;
 	}
-	(void) etAl;
 	return dot;
 }
 
@@ -868,6 +897,43 @@ RemoveBackReferences(std::string text)
 	return Trim(text);
 }
 
+/**
+ * Where the journal starts in "Title, Journal of Things 30 " (what stands before the "(2018)" of a list that parts title and journal with a comma, as Elsevier does): the last
+ * comma, if the text ends with the number of a volume; npos if it does not.
+ */
+size_t
+JournalStart(const std::string& text)
+{
+	size_t end = text.size();
+	while (end > 0 && text[end - 1] == ' ')
+		end--;
+	size_t number = end;
+	while (number > 0 && IsDigit(text[number - 1]))
+		number--;
+	if (number == end || end - number > 4 || number == 0 || text[number - 1] != ' ')
+		return std::string::npos;
+	const size_t comma = text.rfind(", ", number - 1);
+	if (comma == std::string::npos || comma == 0 || comma + 2 >= number - 1 || !IsCapital(text[comma + 2]))
+		return std::string::npos;
+	return comma;
+}
+
+/** "..., first edition ed., O’Reilly", "..., 2nd ed.": where the note of the edition starts, or npos */
+size_t
+EditionStart(const std::string& text)
+{
+	for (size_t comma = text.find(", "); comma != std::string::npos; comma = text.find(", ", comma + 1)) {
+		const std::vector<std::string> words = Words(text.substr(comma + 2, 24));
+		if (words.size() < 2 || (words[1] != "edition" && words[1].compare(0, 2, "ed") != 0) || words[1].size() > 8)
+			continue;
+		const std::string first = LowerAscii(words[0]);
+		const bool ordinal = !first.empty() && IsDigit(first[0]) && first.size() <= 4 && !IsDigit(first.back());
+		if (ordinal || first == "first" || first == "second" || first == "third" || first == "fourth" || first == "fifth" || first == "revised")
+			return comma;
+	}
+	return std::string::npos;
+}
+
 /** a title without what a list in the style of Elsevier runs on with after a comma (the proceedings, the preprint server), without the month that stood before the year, and
  * without punctuation at its ends */
 std::string
@@ -879,6 +945,7 @@ TrimTitle(const std::string& text)
 		if (found != std::string::npos && found > 0 && found < cut)
 			cut = found;
 	}
+	cut = std::min(cut, EditionStart(text));
 	std::string title = TrimPunctuation(text.substr(0, cut));
 	while (!title.empty() && (title.back() == '(' || title.back() == '[' || title.back() == ' '))
 		title.pop_back();
@@ -912,6 +979,10 @@ IsNameLike(const std::string& segment)
 	}
 	if (etAl && words.empty())
 		return true;
+	// ("and Wen tau Yih": the last of the authors, with a part of the name in small letters)
+	const bool last = words.size() == 4 && (words[0] == "and" || words[0] == "&") && words[2].size() <= 3 && IsCapital(words[1][0]) && IsCapital(words[3][0]);
+	if (last)
+		return true;
 	size_t counted = 0;
 	for (const std::string& word : words) {
 		const std::string lower = LowerAscii(word);
@@ -928,7 +999,7 @@ IsNameLike(const std::string& segment)
 		const std::string lower = LowerAscii(word);
 		if (lower == "and" || lower == "&" || lower == "und" || lower == "et" || lower == "al" || lower == "jr" || lower == "sr")
 			continue;
-		if (IsInitials(word) || IsParticle(word) || IsCapital(word[0]))
+		if (IsInitials(word) || IsParticle(word) || StartsName(word))
 			continue;
 		return false;
 	}
@@ -939,22 +1010,30 @@ IsNameLike(const std::string& segment)
 size_t
 NameRunEnd(const std::string& joined)
 {
-	// ("A and B" are two names: the blank before the word that joins them is a comma, the length stays)
+	// ("A and B" are two names: the blank before the word that joins them is a comma, the length stays. Only if what follows can be a name, an "and" of a title stays; from
+	// the end, so that "A and B and C" is parted at both)
 	std::string text = joined;
 	for (const char* connector : {" and ", " & ", " und "}) {
-		size_t at = 0;
-		while ((at = text.find(connector, at)) != std::string::npos) {
-			text[at] = ',';
-			at++;
+		size_t at = text.rfind(connector);
+		while (at != std::string::npos) {
+			const size_t comma = text.find(',', at + 1);
+			if (IsNameLike(text.substr(at + 1, comma == std::string::npos ? std::string::npos : comma - at - 1)))
+				text[at] = ',';
+			at = at > 0 ? text.rfind(connector, at - 1) : std::string::npos;
 		}
 	}
-	size_t start = 0;
+	size_t start = 0, previous = std::string::npos;
 	while (start < text.size()) {
 		size_t comma = text.find(',', start);
 		const size_t end = comma == std::string::npos ? text.size() : comma;
 		const std::string segment = text.substr(start, end - start);
-		if (!Trim(segment).empty() && !IsNameLike(segment))
-			return start;
+		if (!Trim(segment).empty()) {
+			if (!IsNameLike(segment)) {
+				// ("..., Ontology Design Patterns, in: ...": what stands before "in:" is the title, also when it could be a name)
+				return previous != std::string::npos && StartsWithNoCase(Trim(segment), "in:") ? previous : start;
+			}
+			previous = start;
+		}
 		if (comma == std::string::npos)
 			break;
 		start = comma + 1;
@@ -988,7 +1067,41 @@ ParseReferenceEntry(const std::string& text)
 		if (at != std::string::npos && at > 0)
 			clean.resize(at);
 	}
-	const YearAt year = FindYear(clean);
+	// "cf.", "see also": no part of the entry
+	clean = WithoutCitationSignals(clean);
+	// "ibid.", "op. cit.": what an earlier entry says. "idem": another work of its authors, whose name is not here
+	size_t backAt = std::string::npos;
+	entry.backReference = BackReferenceOf(clean, &backAt);
+	if (entry.backReference == BackReference::kSameWork)
+		return entry;
+	if (entry.backReference == BackReference::kEarlierWork) {
+		std::string name = clean.substr(0, backAt);
+		name = TrimPunctuation(name.substr(0, name.find('(')));
+		entry.authors = AuthorsOfBlock(name, &entry.etAl);
+		return entry;
+	}
+	if (entry.backReference == BackReference::kSameAuthor)
+		clean = "Anon. " + WithoutSameAuthor(clean);
+	// "and 12 others" and its like, where authors stand (a title may end so too): written "et al."
+	size_t phraseFrom = 0, phraseStart = 0, phraseLength = 0;
+	while (FindFurtherAuthors(clean, phraseFrom, &phraseStart, &phraseLength)) {
+		const std::string before = TrimPunctuation(clean.substr(0, phraseStart));
+		if (before.empty() || NameRunEnd(before) != std::string::npos)
+			break;
+		if (phraseStart + phraseLength < clean.size() && clean[phraseStart + phraseLength] == '.')
+			phraseLength++;
+		clean.replace(phraseStart, phraseLength, "et al.");
+		phraseFrom = phraseStart + 6;
+	}
+	YearAt year = FindYear(clean);
+	// "(n.d.)", "(in press)": in the place of the year
+	size_t dateStart = 0, dateEnd = 0;
+	if (FindDatePlaceholder(clean, &dateStart, &dateEnd) && (year.start == std::string::npos || dateStart < year.start)) {
+		year = YearAt();
+		year.start = dateStart + 1;
+		year.end = dateEnd;
+		year.parenthesis = true;
+	}
 	entry.year = year.year;
 	entry.yearSuffix = year.suffix;
 
@@ -1002,7 +1115,7 @@ ParseReferenceEntry(const std::string& text)
 		if (quote != std::string::npos)
 			authorEnd = quote;
 		if (year.start != std::string::npos) {
-			size_t yearBlock = year.parenthesis ? clean.rfind('(', year.start) : year.start;
+			size_t yearBlock = year.parenthesis ? clean.find_last_of("([", year.start) : year.start;
 			if (yearBlock != std::string::npos && yearBlock < authorEnd)
 				authorEnd = yearBlock;
 		}
@@ -1024,6 +1137,8 @@ ParseReferenceEntry(const std::string& text)
 	if (authorEnd >= clean.size())
 		block.clear();
 	entry.authors = AuthorsOfBlock(block, &entry.etAl);
+	if (entry.backReference == BackReference::kSameAuthor)
+		entry.authors.clear();
 
 	// the title: after the authors (and the year, if it is there), up to the end of the sentence, or between the quotation marks
 	size_t at = authorEnd;
@@ -1053,8 +1168,8 @@ ParseReferenceEntry(const std::string& text)
 		if (close != std::string::npos && close - at < 12)
 			at = skipSeparators(close + 1);
 	}
-	if (clean[authorEnd] == '(') {
-		size_t close = clean.find(')', authorEnd);
+	if (clean[authorEnd] == '(' || (authorEnd + 1 == year.start && clean[authorEnd] == '[')) {
+		size_t close = clean.find(clean[authorEnd] == '(' ? ')' : ']', authorEnd);
 		at = skipSeparators(close == std::string::npos ? clean.size() : close + 1);
 	} else {
 		YearAt here;
@@ -1083,12 +1198,24 @@ ParseReferenceEntry(const std::string& text)
 	for (size_t i = at; i < clean.size(); i++) {
 		if (EndsSentence(clean, i)) {
 			end = clean[i] == '.' ? i : i + 1;
+			while (clean[i] == '.' && end > at && clean[end - 1] == '.')		// ("Disagreement.. In AIRWeb")
+				end--;
 			break;
 		}
 	}
 	// (a title that ends where the year comes: "Title, Sep. 2026 (cit. on p. 2)")
 	if (year.start != std::string::npos && year.start > at && year.start < end)
 		end = year.start;
+	// (title, journal and volume parted by commas: "Wikidata: a free knowledge base, Communications of the ACM 57 (2014)"; the dots of "ACM Trans. Knowl." end nothing there)
+	size_t before = at;
+	while (before > 0 && clean[before - 1] == ' ')
+		before--;
+	if (year.parenthesis && year.start > at && before > 0 && clean[before - 1] == ',') {
+		const size_t open = clean.find_last_of("([", year.start);
+		const size_t journal = open != std::string::npos && open > at ? JournalStart(clean.substr(at, open - at)) : std::string::npos;
+		if (journal != std::string::npos)
+			end = at + journal;
+	}
 	entry.title = TrimTitle(clean.substr(at, end - at));
 	return entry;
 }
@@ -1294,8 +1421,10 @@ LooksComplete(const std::string& text)
 }	// namespace
 
 
+namespace {
+
 std::vector<ReferenceEntry>
-ParseReferenceList(const std::string& listText, bool* numberedOut)
+SplitReferenceList(const std::string& listText, bool* numberedOut)
 {
 	std::vector<ReferenceEntry> entries;
 	std::vector<std::string> lines;
@@ -1385,10 +1514,64 @@ ParseReferenceList(const std::string& listText, bool* numberedOut)
 	for (const std::vector<std::string>& part : parts) {
 		ReferenceEntry entry = ParseReferenceEntry(JoinLines(part));
 		// (a chunk without a year or an author is the end of a page, a footnote: not an entry)
-		if (entry.authors.empty() && entry.year == 0 && entry.doi.empty())
+		if (entry.authors.empty() && entry.year == 0 && entry.doi.empty() && entry.backReference == BackReference::kNone)
 			continue;
 		entries.push_back(entry);
 	}
+	return entries;
+}
+
+
+/** the work that an entry stands for, taken from the one that says it in full; what the entry itself says stays */
+void
+TakeWork(const ReferenceEntry& from, ReferenceEntry* entry)
+{
+	entry->authors = from.authors;
+	entry->etAl = from.etAl;
+	entry->year = from.year;
+	entry->yearSuffix = from.yearSuffix;
+	entry->title = from.title;
+	entry->doi = from.doi;
+	entry->arxivId = from.arxivId;
+}
+
+/** "ibid.", "idem" and "op. cit." point at entries before them */
+void
+ResolveBackReferences(std::vector<ReferenceEntry>& entries)
+{
+	for (size_t i = 0; i < entries.size(); i++) {
+		ReferenceEntry& entry = entries[i];
+		if (entry.backReference == BackReference::kSameWork && i > 0 && !entries[i - 1].title.empty()) {
+			TakeWork(entries[i - 1], &entry);
+		} else if (entry.backReference == BackReference::kSameAuthor && i > 0) {
+			entry.authors = entries[i - 1].authors;
+			entry.etAl = entries[i - 1].etAl;
+		} else if (entry.backReference == BackReference::kEarlierWork && !entry.authors.empty()) {
+			// only if there is just one work of this author before: nothing is guessed
+			const std::string wanted = FoldName(entry.authors.front());
+			const ReferenceEntry* found = nullptr;
+			bool several = false;
+			for (size_t j = 0; j < i; j++) {
+				const ReferenceEntry& other = entries[j];
+				if (other.title.empty() || other.authors.empty() || FoldName(other.authors.front()) != wanted)
+					continue;
+				several = several || (found != nullptr && FoldName(found->title) != FoldName(other.title));
+				found = &other;
+			}
+			if (found != nullptr && !several)
+				TakeWork(*found, &entry);
+		}
+	}
+}
+
+}	// namespace
+
+
+std::vector<ReferenceEntry>
+ParseReferenceList(const std::string& listText, bool* numbered)
+{
+	std::vector<ReferenceEntry> entries = SplitReferenceList(listText, numbered);
+	ResolveBackReferences(entries);
 	return entries;
 }
 
@@ -1439,7 +1622,7 @@ FamilyAtEnd(const std::string& text)
 		last.resize(last.size() - 2);
 	else if (last.size() > 4 && last.compare(last.size() - 4, 4, "\xE2\x80\x99s") == 0)
 		last.resize(last.size() - 4);
-	if (!IsCapital(last[0]) || IsInitials(last))
+	if (!StartsName(last) || IsInitials(last))
 		return "";
 	std::vector<std::string> family{last};
 	for (size_t i = words.size() - 1; i > 0 && IsParticle(words[i - 1]); i--)
@@ -1451,7 +1634,7 @@ FamilyAtEnd(const std::string& text)
 std::string
 FirstAuthorAtEnd(std::string text)
 {
-	text = Trim(text);
+	text = WithEtAl(Trim(text));
 	size_t etAl = text.rfind(" et al");
 	if (etAl != std::string::npos && text.find_first_not_of(" .,", etAl + 6) == std::string::npos)
 		return FamilyAtEnd(text.substr(0, etAl));
@@ -1475,7 +1658,7 @@ FirstAuthorAtEnd(std::string text)
 std::string
 FirstAuthorOfCite(const std::string& text)
 {
-	std::string cut = text;
+	std::string cut = WithEtAl(text);
 	// (a list with commas: "Devlin, Chang, Lee, & Toutanova": the first one)
 	size_t comma = cut.find(',');
 	if (comma != std::string::npos && comma > 0)
@@ -1490,25 +1673,6 @@ FirstAuthorOfCite(const std::string& text)
 	}
 	// (a lead-in: "see", "e.g.", "as shown in")
 	return FamilyAtEnd(cut);
-}
-
-/** the words that lead a citation in parentheses and are no part of the names */
-std::string
-WithoutLeadIn(std::string text)
-{
-	text = Trim(text);
-	bool changed = true;
-	while (changed) {
-		changed = false;
-		for (const char* lead : {"see also", "see", "e.g.,", "e.g.", "cf.", "compare", "vgl.", "siehe", "for example", "i.e.,", "i.e.", "also", "eg,", "eg"}) {
-			size_t length = std::strlen(lead);
-			if (StartsWithNoCase(text, lead) && (text.size() == length || !IsLetter(text[length]) || lead[length - 1] == '.' || lead[length - 1] == ',')) {
-				text = Trim(text.substr(length));
-				changed = true;
-			}
-		}
-	}
-	return text;
 }
 
 struct Cite {
@@ -1526,7 +1690,7 @@ struct Cite {
 bool
 ParseCite(const std::string& part, const std::string& narrative, const std::string& narrativeText, Cite* cite)
 {
-	std::string text = WithoutLeadIn(part);
+	std::string text = Trim(WithoutCitationSignals(Trim(part)));
 	if (text.empty())
 		return false;
 	YearAt year;

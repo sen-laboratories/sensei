@@ -400,6 +400,13 @@ TestTitleAndApi()
 	CHECK(TitleSimilarity("Deep learning", "Shallow thinking") == 0);
 	CHECK(TitleSimilarity("", "x") == 0);
 
+	// a DOI of a later page is the paper of the file only if the first page says the title of that work
+	CHECK(TitleIsIn("Preprint\nBERT: Pre-training of Deep\nBidirectional Transformers\nJacob Devlin", "BERT: Pre-training of deep bidirectional transformers"));
+	CHECK(!TitleIsIn("A paper on language models\nLanguage models have grown (Devlin et al., 2019).", "BERT: Pre-training of deep bidirectional transformers"));
+	CHECK(!TitleIsIn("on deep learning methods", "Deep learning"));
+	CHECK(!TitleIsIn("the art of the matter", "art of the mat"));
+	CHECK(!TitleIsIn("anything", ""));
+
 	CHECK(LooksLikeTitle("Semantic Integration of Biodiversity Data"));
 	CHECK(!LooksLikeTitle("Microsoft Word - draft_v3.docx"));
 	CHECK(!LooksLikeTitle("paper.pdf"));
@@ -941,6 +948,93 @@ TestFoldName()
 	CHECK_EQ(FoldName("\xE6\x9D\x8E"), "\xE6\x9D\x8E");			// (other scripts stay)
 }
 
+/** the words of scholarly citing: no names, no titles */
+static void
+TestNomenclature()
+{
+	// more authors, in the forms that there are
+	for (const char* more : {"et al.", "et. al", "et alii", "& al.", "and others", "and 6 other authors", "and several others", "and colleagues", "and co-workers",
+			"and collaborators", "u. a.", "und 3 weitere", "und andere"}) {
+		const ReferenceEntry entry = ParseReferenceEntry(std::string("A. Vaswani, N. Shazeer ") + more + ", Attention is all you need, 2017.");
+		CHECK_EQ(entry.title, "Attention is all you need");
+		CHECK(entry.etAl && entry.authors.size() == 2);
+	}
+	CHECK_EQ(ParseReferenceEntry("Smith, J. (2010). Learning from others. Journal of Things.").title, "Learning from others");
+	CHECK_EQ(ParseReferenceEntry("Smith, J. (2010). Trees and others. Journal of Botany.").title, "Trees and others");
+
+	// signals lead a citation; "See" is a family name too
+	for (const char* signal : {"cf.", "See also:", "See, e.g.,", "see", "But see", "Vgl.", "Siehe auch", "Compare"})
+		CHECK_EQ(ParseReferenceEntry(std::string(signal) + " Vaswani, A. (2017). Attention is all you need. NeurIPS.").Label(), "Vaswani 2017");
+	CHECK_EQ(ParseReferenceEntry("See, A., Liu, P. J., & Manning, C. D. (2017). Get to the point. ACL.").Label(), "See et al. 2017");
+	CHECK_EQ(ParseReferenceEntry("See A, Liu PJ, Manning CD. Get to the point. ACL. 2017.").Label(), "See et al. 2017");
+	CHECK_EQ(WithoutCitationSignals("See et al., 2017"), "See et al., 2017");
+	CHECK_EQ(WithoutCitationSignals("see e.g. van der Maaten, 2009"), "van der Maaten, 2009");
+
+	// in the place of the year
+	for (const char* date : {"(n.d.)", "[n. d.]", "(in press)", "(forthcoming)", "(o. J.)"}) {
+		const ReferenceEntry entry = ParseReferenceEntry(std::string("Smith, J. ") + date + ". A study of things. Journal of Things.");
+		CHECK_EQ(entry.title, "A study of things");
+		CHECK(entry.year == 0 && entry.authors.size() == 1);
+	}
+
+	// the dot of an abbreviation ends no title
+	for (const char* title : {"Reasoning with cf. and related signals", "Heuristics, e.g. greedy search, for planning", "The map vs. the territory, i.e. what we see",
+			"Fast approx. inference w.r.t. the posterior"})
+		CHECK_EQ(ParseReferenceEntry(std::string("Smith, J. (2010). ") + title + ". Journal of Things.").title, title);
+
+	// what an entry takes from one before it
+	const std::vector<ReferenceEntry> list = ParseReferenceList(
+		"[1] H. Mueller, The order of things, 2019.\n"
+		"[2] Ibid., p. 45.\n"
+		"[3] Idem, Another matter, 2020.\n"
+		"[4] J. Doe, A study of things, 2001.\n"
+		"[5] Doe, op. cit., p. 3.\n"
+		"[6] Mueller, a. a. O., S. 12.\n");
+	CHECK(list.size() == 6);
+	if (list.size() == 6) {
+		CHECK_EQ(list[1].title, "The order of things");
+		CHECK_EQ(list[2].title, "Another matter");
+		CHECK_EQ(list[2].Label(), "Mueller 2020");
+		CHECK_EQ(list[4].title, "A study of things");
+		CHECK(list[5].title.empty());			// two works of this author: which one is not guessed
+	}
+	ParsedReferences parsed;
+	parsed.entries = list;
+	CHECK(CitedWorks(parsed).size() == 3);
+	CHECK(ParseReferenceList("[1] Ibid.\n[2] Ibid.\n").size() == 2);
+	parsed.entries = ParseReferenceList("[1] Ibid.\n[2] Ibid.\n");
+	CHECK(CitedWorks(parsed).empty());
+
+	// names with accented initials and with the particle in the word
+	ReferenceEntry name = ParseReferenceEntry("T. Trouillon, \xC3\x89. Gaussier, G. Bouchard, Complex embeddings for simple link prediction, in: Proceedings of ICML, 2016, pp. 2071-2080.");
+	CHECK_EQ(name.title, "Complex embeddings for simple link prediction");
+	CHECK(name.authors.size() == 3);
+	name = ParseReferenceEntry("A. Hogan, C. d\xE2\x80\x99" "Amato, G. de Melo, Knowledge graphs, CoRR abs/2003.02320 (2020).");
+	CHECK_EQ(name.title, "Knowledge graphs");
+	CHECK(name.authors.size() == 3);
+
+	// title, journal and volume parted by commas
+	CHECK_EQ(ParseReferenceEntry("D. Vrandecic, M. Kroetzsch, Wikidata: a free collaborative knowledge base, Communications of the ACM 57 (2014) 78-85.").title,
+		"Wikidata: a free collaborative knowledge base");
+	CHECK_EQ(ParseReferenceEntry("A. Rossi, D. Barbosa, Link prediction: A comparative analysis, ACM Trans. Knowl. Discov. Data 15 (2021) 14:1-14:49.").title,
+		"Link prediction: A comparative analysis");
+	CHECK_EQ(ParseReferenceEntry("V. Lakshmanan, M. Munn, Machine learning design patterns: data, models, and MLOps, first edition ed., Reilly, Sebastopol, CA, 2020.").title,
+		"Machine learning design patterns: data, models, and MLOps");
+	// (a title that ends with a number, with the journal after a full stop, stays whole)
+	CHECK_EQ(ParseReferenceEntry("Jane Doe. Planning, search, and the game of 2048. Journal of Games 5 (2015).").title, "Planning, search, and the game of 2048");
+
+	// in the text
+	const ParsedReferences text = ParseReferences({
+		"As Vaswani and colleagues (2017) showed (see also See et al., 2017; cf. Doe & others, 2001).\n",
+		"References\n"
+		"Doe, J., Roe, K., & Poe, L. (2001). A study of things. Journal of Things.\n"
+		"See, A., Liu, P. J., & Manning, C. D. (2017). Get to the point. ACL.\n"
+		"Vaswani, A., Shazeer, N., & Parmar, N. (2017). Attention is all you need. NeurIPS.\n"});
+	CHECK(text.entries.size() == 3);
+	CHECK(text.citations.size() == 3);
+}
+
+
 static void
 TestReferenceEntries()
 {
@@ -963,6 +1057,31 @@ TestReferenceEntries()
 	// a number in the title or an address is no year
 	entry = ParseReferenceEntry("Doe, J. (2019). The 1984 problem. https://example.org/2005/report");
 	CHECK(entry.year == 2019 && entry.title == "The 1984 problem");
+
+	// words that stand for further authors belong to the authors, they are no title
+	entry = ParseReferenceEntry("Gilad Mishne, David Carmel, Ronny Lempel, and others. 2005. Blocking Blog Spam with Language Model Disagreement.. In AIRWeb, Vol. 5. 1–6.");
+	CHECK_EQ(entry.title, "Blocking Blog Spam with Language Model Disagreement");
+	CHECK_EQ(entry.Label(), "Mishne et al. 2005");
+	entry = ParseReferenceEntry("J. Lehmann, R. Isele, S. Auer, others, DBpedia–a large-scale, multilingual knowledge base extracted from Wikipedia, Semantic Web 6 (2015) 167–195.");
+	CHECK(entry.title.rfind("DBpedia", 0) == 0);
+	CHECK(entry.etAl);
+	CHECK_EQ(ParseReferenceEntry("Jane Doe, John Roe and colleagues. 2020. A study of things. Nature.").title, "A study of things");
+	CHECK_EQ(ParseReferenceEntry("Jane Doe, John Roe, and 12 others. 2020. A study of things. Nature.").title, "A study of things");
+	CHECK_EQ(ParseReferenceEntry("J. Doe, J. Roe, and others, A study of things, Nature 5 (2020) 1–2.").title.substr(0, 17), "A study of things");
+	// the last author with a part of the name in small letters
+	CHECK_EQ(ParseReferenceEntry("Matthew E. Peters, Mark Neumann, Luke Zettlemoyer, and Wen tau Yih. Dissecting contextual word embeddings: Architecture and representation, 2018.").title.substr(0, 41),
+		"Dissecting contextual word embeddings: Ar");
+	// "and" in a title does not part it
+	CHECK(ParseReferenceEntry("F. Ekaputra, S. Auer, Describing and organizing semantic web and machine learning systems in the swemls-kg (2023), URL: http://arxiv.org/abs/2303.15113").title
+		.rfind("Describing and organizing semantic web", 0) == 0);
+	// the title is what stands before "in:", also when it could be a name
+	CHECK_EQ(ParseReferenceEntry("A. Gangemi, V. Presutti, Ontology Design Patterns, in: S. Staab, R. Studer (Eds.), Handbook on Ontologies, Springer, 2009, pp. 221–243.").title,
+		"Ontology Design Patterns");
+	// "Bam!" is the start of the title, not all of it
+	CHECK_EQ(ParseReferenceEntry("Kevin Clark and Quoc V Le. Bam! born-again multi-task networks for natural language understanding. arXiv preprint arXiv:1907.04829, 2019.").title,
+		"Bam! born-again multi-task networks for natural language understanding");
+	CHECK_EQ(ParseReferenceEntry("Adam Roberts. How much can you pack into a language model? arXiv preprint arXiv:2002.08910, 2020.").title,
+		"How much can you pack into a language model?");
 
 	CHECK_EQ(ParseReferenceEntry("Smith, J. (2010a). T. J.").Label(), "Smith 2010a");
 	CHECK_EQ(ParseReferenceEntry("Smith, J., & Jones, K. (2010). T. J.").Label(), "Smith and Jones 2010");
@@ -1401,6 +1520,7 @@ main(int argc, char** argv)
 	TestPinpoints();
 	TestFoldName();
 	TestReferenceEntries();
+	TestNomenclature();
 	TestReferencesNumbered();
 	TestReferencesAuthorYear();
 	TestSourcePage();

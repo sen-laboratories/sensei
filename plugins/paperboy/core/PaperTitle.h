@@ -23,4 +23,9 @@ double TitleSimilarity(const std::string& a, const std::string& b);
  */
 bool LooksLikeTitle(const std::string& title);
 
+/**
+ * @brief Whether the text (the first page of a document) has the title in it, as whole words. A title of one or two words says too little: false.
+ */
+bool TitleIsIn(const std::string& text, const std::string& title);
+
 }	// namespace paperboy

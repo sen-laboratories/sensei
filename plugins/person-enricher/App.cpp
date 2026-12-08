@@ -639,7 +639,21 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summar
 	if (summary != nullptr)
 		*summary = detail;
 
-	sensei::Notify("SEN Robin", "Person enriched", detail.String(), true, &current);
+	// the headline says where the data comes from: the accounts that were found, and the services that had something
+	std::vector<std::string> sources = enricher.Answered();
+	for (const HuntHit& hit : found) {
+		if (std::find(sources.begin(), sources.end(), hit.service) == sources.end())
+			sources.push_back(hit.service);
+	}
+	BString headline("Person enriched");
+	for (size_t i = 0; i < sources.size(); i++) {
+		BString name(ServiceName(sources[i]));
+		name.ReplaceFirst(" (Fediverse)", "");
+		headline << (i == 0 ? " (" : ", ") << name;
+	}
+	if (!sources.empty())
+		headline << ")";
+	sensei::Notify("SEN Robin", headline.String(), detail.String(), true, &current);
 	return B_OK;
 }
 

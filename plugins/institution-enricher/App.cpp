@@ -482,7 +482,7 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, bool relations,
 	if (summary != nullptr)
 		*summary = detail;
 
-	sensei::Notify(kNotifyGroup, "Institution enriched", detail.String(), true, &file);
+	sensei::Notify(kNotifyGroup, counted ? "Institution enriched (ROR, OpenAlex)" : "Institution enriched (ROR)", detail.String(), true, &file);
 	return B_OK;
 }
 

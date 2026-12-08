@@ -71,6 +71,9 @@ CitedWorks(const ParsedReferences& parsed, size_t maxWorks)
 
 	for (size_t i = 0; i < parsed.entries.size(); i++) {
 		const ReferenceEntry& entry = parsed.entries[i];
+		// "ibid." that points at nothing is no work
+		if (entry.backReference != BackReference::kNone && entry.title.empty())
+			continue;
 		const std::string key = WorkKey(entry);
 		auto known = byKey.find(key);
 		if (known != byKey.end()) {

@@ -55,6 +55,20 @@ TitleSimilarity(const std::string& a, const std::string& b)
 
 
 bool
+TitleIsIn(const std::string& text, const std::string& title)
+{
+	const std::string wanted = NormalizeTitle(title);
+	size_t words = wanted.empty() ? 0 : 1;
+	for (char c : wanted)
+		words += (c == ' ');
+	if (words < 3)
+		return false;
+	// (blanks around both: whole words only)
+	return (" " + NormalizeTitle(text) + " ").find(" " + wanted + " ") != std::string::npos;
+}
+
+
+bool
 LooksLikeTitle(const std::string& title)
 {
 	std::string t = NormalizeTitle(title);

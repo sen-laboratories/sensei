@@ -983,7 +983,7 @@ App::Enrich(BMessage* message, BMessage* reply)
 			ShowError("Could not relate the file to the place.");
 		else if (!fAuto) {
 			const std::string kind = KindOf(hit);
-			sensei::Notify("SEN Spaces", "Place linked", (hit.name + (kind.empty() ? "" : " - " + kind)).c_str(), true, &ref);
+			sensei::Notify("SEN Spaces", "Place linked (OpenStreetMap)", (hit.name + (kind.empty() ? "" : " - " + kind)).c_str(), true, &ref);
 		}
 		reply->AddString(sen::key::kDetail, hit.name.c_str());
 		return related;
@@ -1061,7 +1061,7 @@ App::Enrich(BMessage* message, BMessage* reply)
 		only << "Only the city was found: " << hit.name.c_str() << ". OpenStreetMap does not know \"" << written.name.c_str() << "\" there; the position is the city's. Add the address to place it exactly.";
 		printf("%s\n", only.String());
 		if (!fAuto)
-			sensei::Notify("SEN Spaces", "Place enriched", only.String(), true, &ref);
+			sensei::Notify("SEN Spaces", "Place enriched (OpenStreetMap)", only.String(), true, &ref);
 		reply->AddString(sen::key::kDetail, only.String());
 		return B_OK;
 	}
@@ -1071,7 +1071,7 @@ App::Enrich(BMessage* message, BMessage* reply)
 		only << "Only the street was found: " << hit.road.c_str() << ". OpenStreetMap does not know \"" << written.name.c_str() << "\" there; the position is the street's. Add the house number to the address to place it exactly.";
 		printf("%s\n", only.String());
 		if (!fAuto)
-			sensei::Notify("SEN Spaces", "Place enriched", only.String(), true, &ref);
+			sensei::Notify("SEN Spaces", "Place enriched (OpenStreetMap)", only.String(), true, &ref);
 		reply->AddString(sen::key::kDetail, only.String());
 		return B_OK;
 	}
@@ -1085,7 +1085,7 @@ App::Enrich(BMessage* message, BMessage* reply)
 		summary << " - " << pictured.c_str();
 	printf("%s\n", summary.String());
 	if (!fAuto)
-		sensei::Notify("SEN Spaces", "Place enriched", summary.String(), true, &ref);
+		sensei::Notify("SEN Spaces", haveEntity ? "Place enriched (OpenStreetMap, Wikidata)" : "Place enriched (OpenStreetMap)", summary.String(), true, &ref);
 	reply->AddString(sen::key::kDetail, summary.String());
 	return B_OK;
 }

@@ -40,6 +40,8 @@ public:
 	 * Fetches avatar, bio, job title, company, sameAs links, feeds, and latest status.
 	 */
 	bool Enrich(PersonProfile* profile, bool forceWipe = false);
+	/** the services (their ids, see Settings::ServiceOrder()) that had something in the calls of Enrich() so far, in the order of the list */
+	const std::vector<std::string>& Answered() const { return fAnswered; }
 
 	/** Whether the profile names an account at a service of the list (`github`, `mastodon`, `bluesky`, `wikidata`, `orcid`): the search by name is for the others. */
 	static bool HasAccount(const PersonProfile& profile, const std::string& service);
@@ -88,6 +90,8 @@ private:
 
 	HttpGetFunc fHttpGet;
 	Settings fSettings;
+	std::string fAsking;					///< the service that Enrich() is at, "" if none
+	std::vector<std::string> fAnswered;		///< see Answered()
 	PhotoJudge fJudge;
 };
 

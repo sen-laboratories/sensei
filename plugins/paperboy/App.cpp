@@ -44,6 +44,8 @@ namespace {
 const char* const kSettingsFile = "sen/paperboy.settings";
 const char* const kEmailVariable = "SEN_PAPERBOY_EMAIL";
 const char* const kLogVariable = "SEN_LOG_LEVEL";
+/** how long to wait for the server to be through with the request that asked for citations (it may make entities of them) */
+const bigtime_t kServerPatience = 120000000;
 
 
 void
@@ -424,6 +426,20 @@ App::Pulse()
 
 
 status_t
+App::_Enrich(entry_ref* ref, BMessage* reply, bool wipe)
+{
+	if (fNotify)		// (the lookup takes a while: say that it has begun)
+		sensei::NotifyStarted("SEN Paperboy", "Enriching paper", ref->name);
+	const status_t result = _Service()->Enrich(ref, reply, wipe);
+	if (fNotify && result != B_CANCELED)	// (whoever cancelled knows)
+		_Notify(*ref, result, _Service()->SummaryTitle(), _Service()->Summary());
+	else if (!_Service()->Summary().empty())
+		std::cout << _Service()->Summary() << std::endl;
+	return result;
+}
+
+
+status_t
 App::_Handle(BMessage* message)
 {
 	entry_ref ref;
@@ -449,13 +465,7 @@ App::_Handle(BMessage* message)
 			result = _Service()->Identify(ref, &reply);
 			break;
 		case sensei::cmd::kEnrich:
-			if (fNotify)		// (the lookup takes a while: say that it has begun)
-				sensei::NotifyStarted("SEN Paperboy", "Enriching paper", ref.name);
-			result = _Service()->Enrich(&ref, &reply, message->GetBool("wipe", false));
-			if (fNotify && result != B_CANCELED)	// (whoever cancelled knows)
-				_Notify(ref, result, _Service()->SummaryTitle(), _Service()->Summary());
-			else if (!_Service()->Summary().empty())
-				std::cout << _Service()->Summary() << std::endl;
+			result = _Enrich(&ref, &reply, message->GetBool("wipe", false));
 			break;
 		case sensei::cmd::kResolve:
 			result = _Service()->Resolve(ref, message->GetString(sen::key::kRelationType, ""), &reply);
@@ -482,6 +492,17 @@ App::_Handle(BMessage* message)
 
 	// the command line has nobody to answer, the server does; a reply that nobody takes is ignored
 	message->SendReply(&reply, this);
+
+	// The paper whose citations were just worked out is enriched, too, if nobody has done that yet: as with Enrich, with the same settings. After the answer, so that the
+	// folder that waits for the citations is not held up.
+	if (what == sensei::cmd::kResolve && result == B_OK && !fCommandLine && _Service()->NeedsEnrichment(ref)) {
+		// The server still works with the file under its name (it stores the citations and may make their entities), and the enrichment may rename it: it waits.
+		// The server does one request after the other, so it answers this one when it is through with that.
+		BMessage ask(B_GET_SUPPORTED_SUITES), answer;
+		BMessenger(sen::kServerSignature).SendMessage(&ask, &answer, kServerPatience, kServerPatience);
+		BMessage enriched(sensei::cmd::kResult);
+		_Enrich(&ref, &enriched, false);
+	}
 	return result;
 }
 

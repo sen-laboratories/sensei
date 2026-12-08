@@ -503,7 +503,7 @@ App::Enrich(BMessage* message, BMessage* reply)
 		summary << " - " << people.people << " people";
 	}
 	if (!fAuto)
-		sensei::Notify("SEN Akari", "Movie enriched", summary.String(), true, &ref);
+		sensei::Notify("SEN Akari", "Movie enriched (TMDB)", summary.String(), true, &ref);
 	reply->AddString(sen::key::kDetail, summary.String());
 	return B_OK;
 }
