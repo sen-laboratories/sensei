@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "PaperModel.h"
+
 /**
  * @file PaperWeb.h
  * @brief Works that are on the web (essays, posts of a lab, reports): their addresses, and what a page says of itself.
@@ -33,6 +35,9 @@ struct WebPage {
 	std::string language;		///< "en"
 	std::string doi;
 	std::vector<std::string> authors;
+	std::string abstract;		///< what a journal page gives as the abstract (`citation_abstract`); `description` is the same then
+	std::string pdfUrl;			///< the full text as a PDF (`citation_pdf_url`)
+	std::vector<std::string> references;	///< the reference list, an entry each (`citation_reference`), see ParseReferenceTag()
 };
 
 /** @brief Whether this is an address that can be asked: http or https, with a host. */
@@ -50,8 +55,11 @@ std::string CleanAddress(const std::string& url);
 /** @brief The first web address that an entry of a reference list prints, other than one of an identifier; "" if there is none, or if it is cut off. */
 std::string CitedAddress(const std::string& entry);
 
-/** @brief Reads the head of a page. @p url is the address that it was fetched from. */
+/** @brief Reads the head of a page. @p url is the address that it was fetched from (after any redirect). */
 WebPage ParseWebPage(const std::string& html, const std::string& url);
+
+/** @brief Gives a paper that a source found what only its page says: the abstract and the PDF, where the paper has none. */
+void AddFromPage(const WebPage& page, Paper* paper);
 
 /** @brief Whether the page is of the work with this title (one of the two titles holds the other; a work without a title is of any page). */
 bool PageIsOf(const WebPage& page, const std::string& title);

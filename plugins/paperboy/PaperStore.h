@@ -100,6 +100,7 @@ struct WorkFields {
 	std::string arxivId;
 	std::string citation;						///< the entry as it stands in the list
 	std::string url;							///< where the entry says that it is on the web
+	std::string venue;							///< the journal or the proceedings
 };
 
 /** @brief Writes what the page of a work on the web says into the attributes of its Reference: fills what is missing; the address is the one that the page calls its own. */

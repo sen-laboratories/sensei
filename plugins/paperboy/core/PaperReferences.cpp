@@ -7,11 +7,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <set>
 
 #include "PaperDoi.h"
+#include "PaperName.h"
 #include "PaperString.h"
 
 namespace paperboy {
@@ -1046,6 +1048,144 @@ NameRunEnd(const std::string& joined)
 }	// namespace
 
 
+/**
+ * The style of F1000 and Open Research Europe: "Allen AE, Dupont CL, et al.: The title. Journal. 2011; ...". Only if all that stands before the colon are names with initials.
+ */
+static bool
+AuthorsBeforeColon(const std::string& text, ReferenceEntry* entry)
+{
+	const size_t colon = text.find(": ");
+	if (colon == std::string::npos)
+		return false;
+	std::vector<std::string> families;
+	bool etAl = false;
+	for (size_t start = 0; start < colon;) {
+		size_t end = text.find(", ", start);
+		if (end == std::string::npos || end > colon)
+			end = colon;
+		const std::string name = text.substr(start, end - start);
+		start = end + 2;
+		if (name == "et al." || name == "et al") {
+			etAl = true;
+			continue;
+		}
+		std::vector<std::string> words;
+		for (size_t at = 0; at < name.size();) {
+			size_t blank = name.find(' ', at);
+			if (blank == std::string::npos)
+				blank = name.size();
+			if (blank > at)
+				words.push_back(name.substr(at, blank - at));
+			at = blank + 1;
+		}
+		if (words.size() > 2 && (words.back() == "Jr" || words.back() == "Sr" || words.back() == "Jr." || words.back() == "III"))
+			words.pop_back();
+		if (words.size() < 2 || words.size() > 5 || !IsInitials(words.back()))
+			return false;
+		std::string family = words[0];
+		for (size_t i = 1; i + 1 < words.size(); i++)
+			family += " " + words[i];
+		families.push_back(family);
+	}
+	if (families.empty())
+		return false;
+
+	// the title ends with the sentence: not at "E. coli" and not at "U.S. Census"
+	size_t from = colon + 2;
+	size_t end = text.size();
+	for (size_t i = from; i < text.size(); i++) {
+		const bool last = i + 1 == text.size();
+		if (text[i] != '.' && text[i] != '?' && text[i] != '!')
+			continue;
+		// ("Title.[Dataset].2022" has no blank)
+		if (!last && text[i + 1] != '[' && (text[i + 1] != ' ' || (i + 2 < text.size() && std::islower((unsigned char) text[i + 2]))))
+			continue;
+		const size_t blank = text.rfind(' ', i);
+		const std::string word = text.substr(blank + 1, i - blank - 1);
+		if (text[i] == '.' && (word.size() < 2 || word.find('.') != std::string::npos))
+			continue;
+		end = text[i] == '.' ? i : i + 1;
+		break;
+	}
+	const std::string title = SqueezeBlanks(text.substr(from, end - from));
+	if (title.empty())
+		return false;
+	entry->authors = families;
+	entry->etAl = etAl;
+	entry->title = title;
+
+	// the year stands behind the journal or the publisher, "Nature. 2011; 473(7346)", "New York,1983;": a volume in brackets can look like a year, this is the place that counts
+	for (size_t i = end; i + 4 <= text.size(); i++) {
+		if (!std::isdigit((unsigned char) text[i]) || !std::isdigit((unsigned char) text[i + 1]) || !std::isdigit((unsigned char) text[i + 2])
+				|| !std::isdigit((unsigned char) text[i + 3]))
+			continue;
+		const size_t before = i > 0 && text[i - 1] == ' ' ? i - 1 : i;
+		const int value = std::atoi(text.substr(i, 4).c_str());
+		const char after = i + 4 < text.size() ? text[i + 4] : '.';
+		if (before > 0 && (text[before - 1] == '.' || text[before - 1] == ',') && (after == ';' || after == '.') && value >= 1500 && value < 2100) {
+			entry->year = value;
+			entry->yearSuffix.clear();
+			break;
+		}
+	}
+	return true;
+}
+
+
+ReferenceEntry
+ParseReferenceTag(const std::string& content)
+{
+	if (content.compare(0, 9, "citation_") != 0)
+		return ParseReferenceEntry(content);
+
+	// "citation_journal_title=Nature; citation_title=Deep learning; citation_author=Y LeCun; ..." (a value may hold a semicolon: a field starts at "citation_")
+	ReferenceEntry entry;
+	std::string venue, authors, doi;
+	for (size_t start = 0; start < content.size();) {
+		size_t end = content.find("; citation_", start);
+		if (end == std::string::npos)
+			end = content.size();
+		const std::string field = content.substr(start, end - start);
+		start = end + 2;
+		const size_t equals = field.find('=');
+		if (equals == std::string::npos)
+			continue;
+		const std::string name = field.substr(0, equals);
+		std::string value = SqueezeBlanks(field.substr(equals + 1));
+		while (!value.empty() && (value.back() == ';' || value.back() == ' '))
+			value.pop_back();
+		if (value.empty())
+			continue;
+		if (name == "citation_title") {
+			entry.title = value;
+		} else if (name == "citation_author") {
+			authors += (authors.empty() ? "" : ", ") + value;
+			// ("LeCun, Y" or "Y LeCun")
+			const size_t comma = value.find(',');
+			const std::string family = comma != std::string::npos ? value.substr(0, comma) : FamilyName(value);
+			if (!family.empty())
+				entry.authors.push_back(family);
+		} else if (name == "citation_publication_date" || name == "citation_year" || name == "citation_date") {
+			if (entry.year == 0)
+				entry.year = std::atoi(value.c_str());
+		} else if (name == "citation_journal_title" || name == "citation_inbook_title" || name == "citation_conference_title") {
+			venue = value;
+		} else if (name == "citation_doi") {
+			doi = value;
+		}
+	}
+	const std::vector<std::string> dois = FindDois(doi);
+	if (!dois.empty())
+		entry.doi = dois[0];
+	// as a list would print it: what Crossref is asked with, if there is no DOI
+	for (const std::string& part : {authors, entry.title, venue, entry.year > 0 ? std::to_string(entry.year) : std::string()}) {
+		if (!part.empty())
+			entry.raw += (entry.raw.empty() ? "" : ". ") + part;
+	}
+	return entry;
+}
+
+
 ReferenceEntry
 ParseReferenceEntry(const std::string& text)
 {
@@ -1105,6 +1245,9 @@ ParseReferenceEntry(const std::string& text)
 	}
 	entry.year = year.year;
 	entry.yearSuffix = year.suffix;
+
+	if (AuthorsBeforeColon(clean, &entry))
+		return entry;
 
 	// the end of the authors
 	size_t quoteLength = 0;

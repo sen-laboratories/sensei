@@ -32,6 +32,7 @@
 #include <sen/SenLibrary.h>
 #include <sen/SenList.h>
 #include <sen/SenPluginSettings.h>
+#include <sen/SenSocketHttp.h>
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
@@ -73,6 +74,8 @@ constexpr size_t kMaxSearchTitleLength = 250;
 constexpr double kMinTitleSimilarity = 0.85;
 /** pages of a web search that are read */
 constexpr size_t kMaxWebCandidates = 5;
+// how long to wait for a web page, and for each part of it
+constexpr bigtime_t kPageTimeout = 20 * 1000000LL;
 /** DOIs from the pages after the first one: only the first few, they are most likely cited papers */
 constexpr size_t kMaxLaterDois = 2;
 
@@ -1218,14 +1221,16 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file, std::str
 status_t
 Paperboy::_ReadWebPage(const std::string& address, const std::string& title, WebPage* page)
 {
-	// (a client without the e-mail address of the user: that is for the services that ask for it, not for any site)
-	HttpClient web(UserAgent(""));
-	HttpOptions options;
-	options.accept = "text/html,application/xhtml+xml";
-	options.maxAttempts = 1;
-	options.networkRetries = 1;
-	std::string html;
-	const status_t status = web.Get(address, &html, options);
+	// (the client of sento: it says where redirects end, which is where a DOI leads. Without the e-mail address of the user: that is for the services that ask for it, not for any site)
+	std::string html, found;
+	int httpStatus = 0;
+	status_t status = B_ERROR;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		status = sen::http::SocketGet(address, UserAgent(""), "text/html,application/xhtml+xml", &html, &httpStatus, kPageTimeout, "", &found);
+		// (asked again only if there was no answer at all)
+		if (status == B_OK || httpStatus != 0)
+			break;
+	}
 	if (status != B_OK) {
 		if (status == B_ENTRY_NOT_FOUND)
 			fSummary = "There is no page at " + address + ": nothing was changed.";
@@ -1235,7 +1240,7 @@ Paperboy::_ReadWebPage(const std::string& address, const std::string& title, Web
 			fSummary = "Could not read " + address + " (" + strerror(status) + "): nothing was changed.";
 		return status;
 	}
-	*page = ParseWebPage(html, address);
+	*page = ParseWebPage(html, found.empty() ? address : found);
 	if (page->title.empty()) {
 		fSummary = "The page at " + address + " does not say what it is: nothing was changed.";
 		return B_BAD_DATA;
@@ -1296,6 +1301,12 @@ Paperboy::_PageOfCited(const entry_ref& reference, Paper* paper, std::string* ad
 		*address = text.String();
 		BString title;
 		node.ReadAttrString(attr::kTitle, &title);
+		// a page that offers the full text: that is a copy, which is fetched as any other (no address is given back)
+		WebPage own;
+		if (!fSettings.localOnly && _ReadWebPage(*address, title.String(), &own) == B_OK && !own.pdfUrl.empty() && _KeepPage(reference, own, false) == B_OK) {
+			address->clear();
+			return B_OK;
+		}
 		_KeepBookmark(reference, *address, title.String());
 		return B_OK;
 	}
@@ -1436,6 +1447,14 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 			lookUp(page.doi);
 		if (!found)
 			return keepPage(page, "");
+		AddFromPage(page, &paper);
+	}
+	// no index knows the DOI (a work of the last weeks): the page that the DOI leads to says what it is, if it names the same DOI
+	if (!found && !doi.empty() && status == B_ENTRY_NOT_FOUND && !hasPage && !fSettings.localOnly) {
+		WebPage page;
+		if (_ReadWebPage("https://doi.org/" + doi, title, &page) == B_OK && NormalizeDoi(page.doi) == NormalizeDoi(doi))
+			return keepPage(page, "");
+		fSummary.clear();
 	}
 	// no address at all: the web is searched, if the user has a key for that
 	std::string problems;
@@ -1455,6 +1474,8 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		} else if (searched == B_OK) {
 			if (!page.doi.empty())
 				lookUp(page.doi);
+			if (found)
+				AddFromPage(page, &paper);
 			if (!found) {
 				const status_t kept = keepPage(page, providers);
 				fSummary += problems;
@@ -1595,6 +1616,36 @@ Paperboy::_CitedWorksFromOpenAlex(const entry_ref& file)
 }
 
 
+std::vector<CitedWork>
+Paperboy::_CitedWorksFromPage(const entry_ref& file)
+{
+	if (fSettings.localOnly)
+		return {};
+	BNode node(&file);
+	const std::string doi = store::StoredDoi(node);
+	BString url, title;
+	node.ReadAttrString(attr::kUrl, &url);
+	node.ReadAttrString(attr::kTitle, &title);
+	std::string address;
+	if (IsWebAddress(url.String()) && !IsIdentifierAddress(url.String()))
+		address = url.String();
+	else if (!doi.empty())
+		address = "https://doi.org/" + doi;
+	WebPage page;
+	if (address.empty() || _ReadWebPage(address, title.String(), &page) != B_OK)
+		return {};
+	// (the page of another work, or one that stands in the way: not its list)
+	if (!doi.empty() && !page.doi.empty() && NormalizeDoi(page.doi) != NormalizeDoi(doi))
+		return {};
+	if (title.IsEmpty() && (doi.empty() || page.doi.empty()))
+		return {};
+	ParsedReferences parsed;
+	for (const std::string& tag : page.references)
+		parsed.entries.push_back(ParseReferenceTag(tag));
+	return CitedWorks(parsed, kMaxCitedWorks);
+}
+
+
 status_t
 Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* reply)
 {
@@ -1634,6 +1685,10 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 	if (works.empty()) {
 		works = _CitedWorksFromOpenAlex(file);
 		from = "OpenAlex";
+	}
+	if (works.empty()) {
+		works = _CitedWorksFromPage(file);
+		from = "its web page";
 	}
 	if (works.empty()) {
 		spdlog::info("{}: no reference list found", file.name);

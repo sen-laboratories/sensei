@@ -138,6 +138,8 @@ private:
 									std::string* providers, std::string* problems);
 	/** The works that the paper of a file cites, as OpenAlex has them (what the file stored, else asked), for a document whose reference list cannot be read. */
 	std::vector<paperboy::CitedWork> _CitedWorksFromOpenAlex(const entry_ref& file);
+	/** the reference list that the page of the work gives (`citation_reference`): for a work that has no file here and whose citations OpenAlex does not know */
+	std::vector<paperboy::CitedWork> _CitedWorksFromPage(const entry_ref& file);
 	/** Puts the intents and the influence of Semantic Scholar into the works that the paper of @p file cites (setting `intents`); nothing if the paper has no DOI or arXiv id that is known, or the
 	 *  service does not answer. @return how many works got something */
 	size_t						_AddCitationFacts(const entry_ref& file, const DocumentFacts& facts, std::vector<paperboy::CitedWork>* works);

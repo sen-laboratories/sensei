@@ -1106,6 +1106,59 @@ TestWeb()
 	CHECK_EQ(page.doi, "10.5281/zenodo.123");
 	CHECK(ParseWebPage("%PDF-1.7 ...", "https://example.org/x.pdf").title.empty());
 	CHECK(ParseWebPage("<head><script type=\"application/ld+json\">{broken</script><meta property=\"og:title\" content=\"T\"", "https://example.org/").title == "T");
+
+	// the page of an article of a journal (the tags of Open Research Europe, which is OJS), at the address that its DOI leads to
+	page = ParseWebPage("<head><meta name=\"citation_title\" content=\"Carbon and nitrogen uptake\"/>"
+		"<meta name=\"citation_doi\" content=\"10.12688/openreseurope.14983.2\"/>"
+		"<meta name=\"citation_abstract_html_url\" content=\"https://ore.eu/article/view/276\"/>"
+		"<meta name=\"citation_abstract\" xml:lang=\"en\" content=\"\n      \n        &lt;p&gt;Background: Mixotrophy is\n        widespread.&lt;/p&gt;&lt;p&gt;Methods: &lt;i&gt;none&lt;/i&gt;.&lt;/p&gt;\n   \"/>"
+		"<meta name=\"citation_pdf_url\" content=\"https://ore.eu/article/download/276/1011\"/>"
+		"<meta name=\"citation_reference\" content=\"Allen AE, Dupont CL, Obornik M, et al.: Evolution and metabolic significance of the urea cycle in photosynthetic diatoms. Nature. 2011; 473(7346): 203-207. https://pubmed.ncbi.nlm.nih.gov/21562560 https://doi.org/10.1038/nature10074\"/>"
+		"<meta name=\"citation_reference\" content=\"Anderson OR: Radiolaria. Springer New York,1983. https://doi.org/10.1007/978-1-4612-5536-9\"/></head>",
+		"https://ore.eu/article/view/276/version/506");
+	CHECK_EQ(page.url, "https://ore.eu/article/view/276");
+	CHECK_EQ(page.pdfUrl, "https://ore.eu/article/download/276/1011");
+	CHECK_EQ(page.abstract, "Background: Mixotrophy is widespread.\n\nMethods: none.");
+	CHECK_EQ(page.description, page.abstract);
+	CHECK(page.references.size() == 2);
+	if (page.references.size() == 2) {
+		const ReferenceEntry first = ParseReferenceTag(page.references[0]);
+		CHECK_EQ(first.doi, "10.1038/nature10074");
+		CHECK(first.year == 2011);
+		CHECK_EQ(first.title, "Evolution and metabolic significance of the urea cycle in photosynthetic diatoms");
+		CHECK(!first.authors.empty() && first.authors[0] == "Allen");
+		CHECK_EQ(ParseReferenceTag(page.references[1]).doi, "10.1007/978-1-4612-5536-9");
+		CHECK_EQ(ParseReferenceTag(page.references[1]).title, "Radiolaria");
+	}
+	// the style of those lists in a PDF, too: names with initials, a colon, the title
+	const ReferenceEntry colon = ParseReferenceEntry("Anderson OR, Swanberg NR, van der Berg P: An estimate of predation rate in E. coli: is it fast? Mar Biol. 1984; 78: 205-207.");
+	CHECK_EQ(colon.title, "An estimate of predation rate in E. coli: is it fast?");
+	CHECK(colon.authors.size() == 3 && colon.authors[0] == "Anderson" && colon.authors[2] == "van der Berg" && colon.year == 1984 && !colon.etAl);
+	CHECK(ParseReferenceEntry("Lyndby NH, Bessette S: Amoebocytes facilitate assimilation. Proc Biol Sci. 2020; 287(1941): 20202393.").year == 2020);
+	// (a colon in a title is none of those)
+	CHECK_EQ(ParseReferenceEntry("Smith, J. (2010). Things: a survey. Journal of Things.").title, "Things: a survey");
+
+	// a page of another site cannot move the work, whatever tag names the address
+	CHECK_EQ(ParseWebPage("<head><meta name=\"citation_abstract_html_url\" content=\"https://other.example.com/x\"></head>", "https://example.org/a").url, "https://example.org/a");
+	CHECK(ParseWebPage("<head><meta name=\"citation_pdf_url\" content=\"javascript:alert(1)\"></head>", "https://example.org/a").pdfUrl.empty());
+
+	// the fields of a reference, as some publishers give them
+	const ReferenceEntry fields = ParseReferenceTag("citation_journal_title=Nature; citation_title=Deep learning; citation_author=Y LeCun; citation_author=Bengio, Y; "
+		"citation_volume=521; citation_publication_date=2015; citation_doi=10.1038/nature14539; citation_id=CR1");
+	CHECK_EQ(fields.title, "Deep learning");
+	CHECK(fields.authors.size() == 2 && fields.authors[0] == "LeCun" && fields.authors[1] == "Bengio");
+	CHECK(fields.year == 2015);
+	CHECK_EQ(fields.doi, "10.1038/nature14539");
+	CHECK_EQ(fields.raw, "Y LeCun, Bengio, Y. Deep learning. Nature. 2015");
+
+	// what the page adds to a paper that a source found
+	Paper paper;
+	paper.abstract = "From the source.";
+	AddFromPage(page, &paper);
+	CHECK_EQ(paper.abstract, "From the source.");
+	CHECK(paper.locations.size() == 1 && paper.locations[0].pdfUrl == page.pdfUrl);
+	AddFromPage(page, &paper);
+	CHECK(paper.locations.size() == 1);
 }
 
 

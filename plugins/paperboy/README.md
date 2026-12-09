@@ -160,6 +160,8 @@ Essays, posts and reports of labs are cited more and more, and no index knows mo
 * **From a web search**, if you switch one on (below): *Enrich* on a Reference that has no Source and that no index knows searches for the page, and so does a double click on its citation.
 * **From you**, as the last resort: a Reference that has no Source offers *Find source* in Shoji, which searches the web for the title and the author in the web browser. Enter the address of the page as Source.
 * **Enrich** on a Reference whose Source is a web page (and which no index knows) reads that page: the title, authors, publisher, date, language and description that it declares (JSON-LD, the `citation_*` and Dublin Core tags, Open Graph, else its title). Only what the Reference lacks is written, so the citation wins over the page; the description becomes the abstract. A page whose title is not that of the Reference is not taken, and a DOI on the page leads to the normal look-up. The page is asked without your e-mail address; with `local_only` no page is read.
+* **The page of an article.** Journals describe each article in the tags that indexes of papers read (Highwire; OJS, [Open Research Europe](https://ore.eu) and most publishers). Besides the above, Paperboy takes the **abstract** (`citation_abstract`), the **PDF** (`citation_pdf_url`, kept as the full text, so a double click on a citation can fetch it) and the **reference list** (`citation_reference`, as lines or as fields). The list gives the citations of a work whose document is not here and whose references OpenAlex does not know.
+* **A DOI that no index knows** (a work of the last weeks): *Enrich* reads the page that `doi.org` leads to, and takes it if it names the same DOI.
 
 #### The web search
 

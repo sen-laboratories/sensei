@@ -133,6 +133,7 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, boo
 		fields.arxivId = item.GetString(attr::kArxivId, "");
 		fields.citation = item.GetString(attr::kBibliographicCitation, "");
 		fields.url = item.GetString(attr::kUrl, "");
+		fields.venue = item.GetString(attr::kIsPartOf, "");
 		fields.year = item.GetInt32(relation::kYear, 0);
 		const char* authors = item.GetString(attr::kCreator, "");
 		fields.authors = sen::list::Split(authors, attr::kListSeparator);

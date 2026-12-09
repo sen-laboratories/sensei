@@ -586,6 +586,9 @@ WriteWebPage(BNode& node, const WebPage& page, bool overwrite)
 	PutString(node, attr::kCreator, Join(page.authors), overwrite);
 	PutString(node, attr::kPublisher, page.publisher, overwrite);
 	PutString(node, attr::kLanguage, page.language, overwrite);
+	// what the page of an article gives: where its PDF is, and its DOI (which is never replaced: it says which work this is)
+	PutString(node, attr::kContentUrl, page.pdfUrl, overwrite);
+	PutString(node, attr::kIdentifier, page.doi, false);
 	const time_t date = ParseDate(page.date);
 	if (date != (time_t) -1 && (overwrite || !HasValue(node, attr::kDate)))
 		node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date));
@@ -606,6 +609,7 @@ WriteWork(BNode& node, const WorkFields& fields)
 	PutString(node, attr::kArxivId, fields.arxivId, false);
 	PutString(node, attr::kBibliographicCitation, fields.citation, false);
 	PutString(node, attr::kUrl, fields.url, false);
+	PutString(node, attr::kIsPartOf, fields.venue, false);
 	if (fields.year > 0 && !HasValue(node, attr::kDate)) {
 		time_t date = ParseDate(std::to_string(fields.year));
 		if (date != (time_t) -1)

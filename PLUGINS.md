@@ -12,11 +12,12 @@ sensei
     ├── book-enricher         enrich
     ├── calendar-extractor    extract, enrich, identify, navigate
     ├── document-reference-navigatornavigate
+    ├── habibi                extract, identify
     ├── institution-enricher  enrich
     ├── markdown-extractor    extract
     ├── mime-extractor        extract
     ├── movie-enricher        enrich
-    ├── paperboy              enrich, identify
+    ├── paperboy              enrich, identify, navigate
     ├── pdf-extractor         extract
     ├── person-enricher       enrich
     ├── personal-relation-navigatornavigate
@@ -35,14 +36,15 @@ sensei
 | `book-enricher` (SEN Book Enrichment Tool (BERT)) | `sen_plugin_book_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.book` | - | `application/x-vnd.sen-plugin.sen-labs.book-enricher` |
 | `calendar-extractor` (SEN Calendar Extractor) | `sen_plugin_calendar_extractor` 0.1.0 | extract, enrich, identify, navigate | `text/calendar`, `text/x-vcalendar`, `entity/x-vnd.sen-labs.entity.event`, `entity/x-vnd.sen-labs.entity.calendar`, `relation/x-vnd.sen-labs.relation.calendar.events`, `relation/x-vnd.sen-labs.relation.event.attendee`, `relation/x-vnd.sen-labs.relation.event.location`, `relation/x-vnd.sen-labs.relation.event.series` | `relation/x-vnd.sen-labs.relation.calendar.events` | `application/x-vnd.sen-plugin.sen-labs.calendar-extractor` |
 | `document-reference-navigator` (SENSEI Document Reference Navigator) | `sen_plugin_document_reference_navigator` 0.0.1 | navigate | `relation/x-vnd.sen-labs.relation.docref` | - | `application/x-vnd.sen-plugin.sen-labs.document-reference-navigator` |
+| `habibi` (SEN Habibi) | `sen_plugin_habibi` 0.1.0 | extract, identify | `text/x-bibtex`, `document/bibliography` | `relation/x-vnd.sen-labs.relation.contains` | `application/x-vnd.sen-plugin.sen-labs.habibi` |
 | `institution-enricher` (SEN Campus (Institution Enricher)) | `sen_plugin_institution_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.institution` | - | `application/x-vnd.sen-plugin.sen-labs.institution-enricher` |
 | `markdown-extractor` (SEN Markdown Extractor) | `sen_plugin_markdown_extractor` 0.2.0 | extract | `text/markdown` | `relation/x-vnd.sen-labs.relation.textref` | `application/x-vnd.sen-plugin.sen-labs.markdown-extractor` |
 | `mime-extractor` (SEN MIME Extractor) | `sen_plugin_mime_extractor` 0.0.1 | extract | `application/x-vnd.Be-meta-mime` | `relation/x-vnd.sen-labs.relation.contains` | `application/x-vnd.sen-plugin.sen-labs.mime-extractor` |
 | `movie-enricher` (SEN Akari (Movie Enricher)) | `sen_plugin_movie_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.movie`, `video` | - | `application/x-vnd.sen-plugin.sen-labs.movie-enricher` |
-| `paperboy` (SEN Paperboy) | `sen_plugin_paperboy` 0.1.0 | enrich, identify | `application/pdf`, `application/epub+zip` | `relation/x-vnd.sen-labs.relation.citation` | `application/x-vnd.sen-plugin.sen-labs.paperboy` |
+| `paperboy` (SEN Paperboy) | `sen_plugin_paperboy` 0.1.0 | enrich, identify, navigate | `application/pdf`, `application/epub+zip`, `entity/x-vnd.sen-labs.entity.reference`, `relation/x-vnd.sen-labs.relation.citation` | `relation/x-vnd.sen-labs.relation.citation` | `application/x-vnd.sen-plugin.sen-labs.paperboy` |
 | `pdf-extractor` (SEN PDF Extractor) | `sen_plugin_pdf_extractor` 0.2.0 | extract | `application/pdf` | `relation/x-vnd.sen-labs.relation.docref` | `application/x-vnd.sen-plugin.sen-labs.pdf-extractor` |
 | `person-enricher` (SEN Robin (Person Enricher)) | `sen_plugin_person_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.person`, `application/x-person` | - | `application/x-vnd.sen-plugin.sen-labs.person-enricher` |
-| `personal-relation-navigator` (SENSEI Personal Relation Navigator) | `sen_plugin_personal_relation_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.person`, `relation/x-vnd.sen-labs.relation.person.acquaintance`, `relation/x-vnd.sen-labs.relation.person.friend`, `relation/x-vnd.sen-labs.relation.person.close-friend`, `relation/x-vnd.sen-labs.relation.person.partner`, `relation/x-vnd.sen-labs.relation.person.parent`, `relation/x-vnd.sen-labs.relation.person.sibling`, `relation/x-vnd.sen-labs.relation.person.relative`, `relation/x-vnd.sen-labs.relation.person.colleague`, `relation/x-vnd.sen-labs.relation.person.superior`, `relation/x-vnd.sen-labs.relation.person.mentor`, `relation/x-vnd.sen-labs.relation.person.collaborator`, `relation/x-vnd.sen-labs.relation.person.client`, `relation/x-vnd.sen-labs.relation.person.employment`, `relation/x-vnd.sen-labs.relation.person.membership`, `relation/x-vnd.sen-labs.relation.person.status` | - | `application/x-vnd.sen-plugin.sen-labs.personal-relation-navigator` |
+| `personal-relation-navigator` (SENSEI Personal Relation Navigator) | `sen_plugin_personal_relation_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.person`, `relation/x-vnd.sen-labs.relation.person.acquaintance`, `relation/x-vnd.sen-labs.relation.person.friend`, `relation/x-vnd.sen-labs.relation.person.close-friend`, `relation/x-vnd.sen-labs.relation.person.partner`, `relation/x-vnd.sen-labs.relation.person.parent`, `relation/x-vnd.sen-labs.relation.person.sibling`, `relation/x-vnd.sen-labs.relation.person.relative`, `relation/x-vnd.sen-labs.relation.person.colleague`, `relation/x-vnd.sen-labs.relation.person.superior`, `relation/x-vnd.sen-labs.relation.person.mentor`, `relation/x-vnd.sen-labs.relation.person.collaborator`, `relation/x-vnd.sen-labs.relation.person.client`, `relation/x-vnd.sen-labs.relation.person.employment`, `relation/x-vnd.sen-labs.relation.person.membership`, `relation/x-vnd.sen-labs.relation.person.affiliation`, `relation/x-vnd.sen-labs.relation.institution.part-of`, `relation/x-vnd.sen-labs.relation.institution.research-focus`, `relation/x-vnd.sen-labs.relation.source-institution`, `relation/x-vnd.sen-labs.relation.person.status` | - | `application/x-vnd.sen-plugin.sen-labs.personal-relation-navigator` |
 | `place-enricher` (SEN Spaces (Place Enricher)) | `sen_plugin_place_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.place`, `entity/x-vnd.sen-labs.entity.location` | - | `application/x-vnd.sen-plugin.sen-labs.place-enricher` |
 | `reference-navigator` (SENSEI Reference Navigator) | `sen_plugin_reference_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.reference`, `relation/x-vnd.sen-labs.relation.dependency`, `relation/x-vnd.sen-labs.relation.contains`, `meta/x-vnd.sen-labs.meta-mime-attribute` | - | `application/x-vnd.sen-plugin.sen-labs.reference-navigator` |
 | `relation-navigator` (SENSEI Relation Navigator) | `sen_plugin_relation_navigator` 0.1.0 | navigate | `relation` | - | `application/x-vnd.sen-plugin.sen-labs.relation-navigator` |
@@ -59,7 +61,9 @@ sensei
 
 **document-reference-navigator**: SEN module to open the targets of DocumentReference relations (a page, a section... of a document) in the viewer of the document, with the places mapped to its arguments.
 
-**institution-enricher**: Looks an institution up in the Research Organization Registry (ROR) and OpenAlex: its name and other names, types, city and country, web site, links (ROR, Wikidata, Wikipedia, OpenAlex), the number of works and citations. The larger institution and the units become institutions with a Part Of relation, the most frequent topics get a Research Focus relation.\nData: ROR (CC0) and OpenAlex (CC0).
+**habibi**: Reads BibTeX bibliographies: a .bib file lists its works, grouped by conference, journal or year. A work that is opened becomes a Reference, which can be enriched like any other.
+
+**institution-enricher**: Looks an institution up in the Research Organization Registry (ROR) and OpenAlex: its name and other names, types, city and country, web site, links (ROR, Wikidata, Wikipedia, OpenAlex), the number of works and citations. The larger institution and the units become institutions with a Part Of relation, the most frequent topics become keywords.\nData: ROR (CC0) and OpenAlex (CC0).
 
 **markdown-extractor**: SEN module to extract structure outline and links from Markdown text.
 

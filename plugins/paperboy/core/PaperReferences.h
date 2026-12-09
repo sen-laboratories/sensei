@@ -84,6 +84,12 @@ std::vector<ReferenceEntry> ParseReferenceList(const std::string& listText, bool
 ReferenceEntry ParseReferenceEntry(const std::string& text);
 
 /**
+ * @brief One `citation_reference` tag of a web page: either the entry as a reference list prints it, or the fields of it (`citation_title=...; citation_author=...;
+ * citation_doi=...`, as the pages of some publishers give them).
+ */
+ReferenceEntry ParseReferenceTag(const std::string& content);
+
+/**
  * @brief The coordinates that a citation gives: `p. 46`, `p46ff` (open ended), `p. 46f` (46 and the page that follows), `pp. 45-67`, `S. 12`, `§3`, `Sec. 3.2`, `Chapter 2`, `Fig. 3`.
  * Page and section can both be there (`p. 46, Section 3`). A bare number counts as a page only with @p bareIsPage (after a year: `Smith 2010: 46`).
  */

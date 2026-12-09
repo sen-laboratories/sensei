@@ -303,6 +303,43 @@ DateOnly(std::string text)
 	return text.size() >= 4 && text.find('-') != 0 ? text : "";
 }
 
+/** a text that may hold markup and the line breaks of a template: the words, with a blank line between paragraphs */
+std::string
+Paragraphs(const std::string& text)
+{
+	std::string plain;
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] == '<' && i + 1 < text.size() && (std::isalpha((unsigned char) text[i + 1]) || text[i + 1] == '/')) {
+			const size_t close = text.find('>', i);
+			if (close != std::string::npos) {
+				const std::string tag = Lower(text.substr(i, close - i + 1));
+				if (tag == "</p>" || tag.compare(0, 3, "<br") == 0)
+					plain += "\n\n";
+				i = close;
+				continue;
+			}
+		}
+		plain += text[i];
+	}
+	std::string out;
+	int breaks = 0;
+	bool blank = false;
+	for (char each : plain) {
+		if (std::isspace((unsigned char) each)) {
+			blank = true;
+			if (each == '\n')
+				breaks++;
+			continue;
+		}
+		if (blank && !out.empty())
+			out += breaks > 1 ? "\n\n" : " ";
+		blank = false;
+		breaks = 0;
+		out += each;
+	}
+	return out;
+}
+
 }	// namespace
 
 
@@ -484,9 +521,36 @@ ParseWebPage(const std::string& html, const std::string& url)
 		page.language = !head.language.empty() ? head.language : Meta(head, {"og:locale", "dc.language"});
 	page.language = Lower(page.language.substr(0, page.language.find_first_of("-_")));
 
-	std::string own = !head.canonical.empty() ? head.canonical : Meta(head, {"og:url"});
+	// what a journal page gives for the indexes of papers (Highwire; OJS and most publishers)
+	page.abstract = Paragraphs(Meta(head, {"citation_abstract"}));
+	if (!page.abstract.empty())
+		page.description = page.abstract;
+	const std::string pdf = Meta(head, {"citation_pdf_url"});
+	if (IsWebAddress(pdf))
+		page.pdfUrl = pdf;
+	const auto references = head.meta.equal_range("citation_reference");
+	for (auto each = references.first; each != references.second; ++each)
+		page.references.push_back(each->second);
+
+	std::string own = !head.canonical.empty() ? head.canonical : Meta(head, {"og:url", "citation_abstract_html_url"});
 	page.url = CleanAddress(IsWebAddress(own) && HostOf(own) == HostOf(url) ? own : url);
 	return page;
+}
+
+
+void
+AddFromPage(const WebPage& page, Paper* paper)
+{
+	if (paper->abstract.empty())
+		paper->abstract = page.abstract;
+	const bool hasPdf = std::any_of(paper->locations.begin(), paper->locations.end(), [](const Location& each) { return !each.pdfUrl.empty(); });
+	if (!hasPdf && !page.pdfUrl.empty()) {
+		Location location;
+		location.landingUrl = page.url;
+		location.pdfUrl = page.pdfUrl;
+		location.source = "page";
+		paper->locations.push_back(location);
+	}
 }
 
 
