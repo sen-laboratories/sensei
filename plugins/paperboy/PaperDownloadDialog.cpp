@@ -9,6 +9,7 @@
 
 #include <CheckBox.h>
 #include <Message.h>
+#include <UTF8.h>
 
 #include <sen/SenStripeDialog.h>
 
@@ -20,17 +21,20 @@ namespace {
 
 enum {
 	kMessageDownload = 'PBdl',
-	kMessageKeepLink = 'PBkl'
+	kMessageCancel = 'PBcn',
+	kMessageMore = 'PBmo'
 };
 
 
 class DownloadDialog : public sen::StripeDialog {
 public:
-	/** @param done released once, after @p answer and @p remember are written */
-	DownloadDialog(const std::string& question, const std::string& note, bool hasPage, BBitmap* logo, DownloadAnswer* answer, bool* remember, sem_id done)
+	/** @param done released once, after @p download and @p remember are written */
+	DownloadDialog(const std::string& question, const std::string& note, const std::function<void()>& moreInformation, BBitmap* logo, bool* download,
+			bool* remember, sem_id done)
 		:
 		sen::StripeDialog("Download cited paper", logo),
-		fAnswer(answer),
+		fMoreInformation(moreInformation),
+		fDownload(download),
 		fRememberAnswer(remember),
 		fDone(done),
 		fFinished(false)
@@ -55,22 +59,25 @@ public:
 		text->SetExplicitMaxSize(BSize(width, height));
 
 		fRemember = new BCheckBox("remember", "Remember decision", NULL);
-		fRemember->SetToolTip("Can be changed in the SEN Settings, under SEN Paperboy.");
+		fRemember->SetToolTip("Download: cited papers are downloaded from now on.\nCancel: they are never downloaded, only the link is kept.\n"
+			"Can be changed in the SEN Settings, under SEN Paperboy.");
 
-		BButton* cancel = new BButton("cancel", "Cancel", new BMessage(B_QUIT_REQUESTED));
-		BButton* keep = new BButton("keep", hasPage ? "Open page" : "Keep link", new BMessage(kMessageKeepLink));
-		BButton* download = new BButton("download", "Download", new BMessage(kMessageDownload));
-		download->MakeDefault(true);
+		BButton* cancel = new BButton("cancel", "Cancel", new BMessage(kMessageCancel));
+		BButton* confirm = new BButton("download", "Download", new BMessage(kMessageDownload));
+		confirm->MakeDefault(true);
 
+		BGroupLayout* buttons = NULL;
 		ContentLayout()->AddView(text);
 		BLayoutBuilder::Group<>(ContentLayout())
 			.Add(fRemember)
 			.AddGroup(B_HORIZONTAL)
+				.GetLayout(&buttons)
 				.AddGlue()
 				.Add(cancel)
-				.Add(keep)
-				.Add(download)
+				.Add(confirm)
 			.End();
+		if (fMoreInformation)
+			buttons->AddView(buttons->CountItems() - 1, new BButton("more", "More information" B_UTF8_ELLIPSIS, new BMessage(kMessageMore)));
 	}
 
 	virtual void
@@ -78,9 +85,14 @@ public:
 	{
 		switch (message->what) {
 			case kMessageDownload:
-			case kMessageKeepLink:
-				_Finish(message->what == kMessageDownload ? kDownload : kKeepLink);
+			case kMessageCancel:
+				_Finish(message->what == kMessageDownload, true);
 				PostMessage(B_QUIT_REQUESTED);
+				break;
+			case kMessageMore:
+				// the plugin has no entry in the Deskbar: behind the browser the question could not be got back, so from now on it stays above
+				SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+				fMoreInformation();
 				break;
 			default:
 				sen::StripeDialog::MessageReceived(message);
@@ -90,24 +102,26 @@ public:
 	virtual bool
 	QuitRequested()
 	{
-		_Finish(kDoNothing);	// (no effect after an answer)
+		_Finish(false, false);	// (no effect after an answer)
 		return true;
 	}
 
 private:
+	/** @param decided a button said it, not the closing of the window */
 	void
-	_Finish(DownloadAnswer answer)
+	_Finish(bool download, bool decided)
 	{
 		if (fFinished)
 			return;
 		fFinished = true;
-		*fAnswer = answer;
-		*fRememberAnswer = answer != kDoNothing && fRemember->Value() == B_CONTROL_ON;
+		*fDownload = download;
+		*fRememberAnswer = decided && fRemember->Value() == B_CONTROL_ON;
 		release_sem(fDone);
 	}
 
 	BCheckBox*		fRemember;
-	DownloadAnswer*	fAnswer;
+	std::function<void()>	fMoreInformation;
+	bool*			fDownload;
 	bool*			fRememberAnswer;
 	sem_id			fDone;
 	bool			fFinished;
@@ -116,42 +130,32 @@ private:
 }	// namespace
 
 
-DownloadAnswer
-AskDownload(const std::string& title, const std::string& host, bool hasPage, BBitmap* logo, bool* remember)
+bool
+AskDownload(const std::string& title, const std::string& host, const std::function<void()>& moreInformation, BBitmap* logo, bool* remember)
 {
 	*remember = false;
-	DownloadAnswer answer = kDoNothing;
+	bool download = false;
 	const sem_id done = create_sem(0, "paperboy download");
 	if (done < B_OK) {
 		delete logo;
-		return answer;
+		return download;
 	}
 	DownloadDialog* dialog = new DownloadDialog("Download '" + title + "' from " + host + "?",
-		"The copy is saved in Publications of the Library. The links are kept with the Reference either way.", hasPage, logo, &answer, remember, done);
+		"The copy is saved in Publications of the Library. The links are kept with the Reference either way.", moreInformation, logo, &download,
+		remember, done);
 	dialog->ShowCentered();
 	while (acquire_sem(done) == B_INTERRUPTED) {
 	}
 	delete_sem(done);
-	return answer;
-}
-
-
-const char*
-DownloadSetting(DownloadAnswer answer)
-{
-	if (answer == kDownload)
-		return "always";
-	return answer == kKeepLink ? "never" : "ask";
+	return download;
 }
 
 
 status_t
-RememberDownload(DownloadAnswer answer)
+RememberDownload(bool download)
 {
-	if (answer == kDoNothing)
-		return B_OK;
 	BMessage change;
-	change.AddString("download", DownloadSetting(answer));
+	change.AddString("download", download ? "always" : "never");
 	std::vector<std::string> refused;
 	return SettingsProvider().Apply(change, &refused);
 }

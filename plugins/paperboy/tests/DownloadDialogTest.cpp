@@ -15,6 +15,7 @@
 #include <Path.h>
 #include <Window.h>
 
+#include <functional>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -36,10 +37,12 @@ static int sFailures = 0;
 	} while (false)
 
 
+static int32 sOpened = 0;
+
 struct Question {
-	bool			hasPage;
-	DownloadAnswer	answer;
-	bool			remember;
+	bool	moreInformation;
+	bool	download;
+	bool	remember;
 };
 
 
@@ -47,8 +50,11 @@ static int32
 Ask(void* data)
 {
 	Question* question = (Question*) data;
-	question->answer = AskDownload("A paper with a title that is long enough to be wrapped over more than one line of the dialog", "example.org",
-		question->hasPage, NULL, &question->remember);
+	std::function<void()> more;
+	if (question->moreInformation)
+		more = []() { atomic_add(&sOpened, 1); };
+	question->download = AskDownload("A paper with a title that is long enough to be wrapped over more than one line of the dialog", "example.org", more, NULL,
+		&question->remember);
 	return 0;
 }
 
@@ -79,16 +85,28 @@ Dialog()
 
 /** asks, presses a button (by its message) with the check box set or not, and returns what the caller of the dialog gets */
 static Question
-Press(uint32 what, bool tick, bool hasPage)
+Press(uint32 what, bool tick, bool moreInformation, bool readFirst = false)
 {
-	Question question = {hasPage, kDoNothing, false};
+	Question question = {moreInformation, false, false};
 	const thread_id thread = spawn_thread(Ask, "ask", B_NORMAL_PRIORITY, &question);
 	resume_thread(thread);
 	BWindow* window = Dialog();
 	CHECK(window != NULL);
 	if (window != NULL && window->Lock()) {
+		CHECK((window->FindView("more") != NULL) == moreInformation);
 		if (BCheckBox* box = dynamic_cast<BCheckBox*>(window->FindView("remember")))
 			box->SetValue(tick ? B_CONTROL_ON : B_CONTROL_OFF);
+		if (readFirst) {
+			// More information: it is opened, and the question stays, above the other windows
+			const int32 before = sOpened;
+			window->PostMessage('PBmo');
+			window->Unlock();
+			snooze(500000);
+			CHECK(sOpened == before + 1);
+			CHECK(FindDialog() == window);
+			CHECK(window->Lock());
+			CHECK(window->Feel() == B_FLOATING_ALL_WINDOW_FEEL);
+		}
 		window->PostMessage(what);
 		window->Unlock();
 	}
@@ -117,28 +135,26 @@ static int32
 RunChecks(void*)
 {
 	Question question = Press('PBdl', false, true);
-	CHECK(question.answer == kDownload && !question.remember);
-	question = Press('PBdl', true, true);
-	CHECK(question.answer == kDownload && question.remember);
-	question = Press('PBkl', true, true);
-	CHECK(question.answer == kKeepLink && question.remember);
-	question = Press('PBkl', false, false);
-	CHECK(question.answer == kKeepLink && !question.remember);
-	// a cancel is never remembered
+	CHECK(question.download && !question.remember);
+	question = Press('PBdl', true, false);
+	CHECK(question.download && question.remember);
+	question = Press('PBcn', true, true);
+	CHECK(!question.download && question.remember);
+	question = Press('PBcn', false, true);
+	CHECK(!question.download && !question.remember);
+	// closing the window is no decision
 	question = Press(B_QUIT_REQUESTED, true, true);
-	CHECK(question.answer == kDoNothing && !question.remember);
-
-	CHECK(strcmp(DownloadSetting(kDownload), "always") == 0);
-	CHECK(strcmp(DownloadSetting(kKeepLink), "never") == 0);
-	CHECK(strcmp(DownloadSetting(kDoNothing), "ask") == 0);
+	CHECK(!question.download && !question.remember);
+	// first reading, then deciding
+	question = Press('PBdl', false, true, true);
+	CHECK(question.download && !question.remember);
 
 	BPath path;
 	find_directory(B_USER_SETTINGS_DIRECTORY, &path);
 	path.Append("sen/paperboy.settings");
 	const std::string before = ReadSettings(path);
-	CHECK(RememberDownload(kDownload) == B_OK && ReadSettings(path).find("download = always\n") != std::string::npos);
-	CHECK(RememberDownload(kKeepLink) == B_OK && ReadSettings(path).find("download = never\n") != std::string::npos);
-	CHECK(RememberDownload(kDoNothing) == B_OK && ReadSettings(path).find("download = never\n") != std::string::npos);
+	CHECK(RememberDownload(true) == B_OK && ReadSettings(path).find("download = always\n") != std::string::npos);
+	CHECK(RememberDownload(false) == B_OK && ReadSettings(path).find("download = never\n") != std::string::npos);
 	{
 		BFile file(path.Path(), B_CREATE_FILE | B_ERASE_FILE | B_WRITE_ONLY);
 		file.Write(before.data(), before.size());

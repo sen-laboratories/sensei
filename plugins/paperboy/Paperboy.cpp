@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -1119,23 +1120,28 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file, std::str
 		if (referenceNode.ReadAttrString(attr::kUrl, &text) == B_OK && IsWebAddress(text.String())
 				&& std::find(addresses.begin(), addresses.end(), text.String()) == addresses.end())
 			landing = text.String();
-		DownloadAnswer answer = kKeepLink;
-		if (fSettings.download == "ask") {
+		const bool ask = fSettings.download == "ask";
+		bool wanted = false;
+		if (ask) {
+			std::function<void()> moreInformation;
+			if (!landing.empty()) {
+				// (not encoded again: the address is stored as it is written)
+				moreInformation = [landing]() { BUrl(landing.c_str(), false).OpenWithPreferredApplication(); };
+			}
 			bool remember = false;
-			answer = AskDownload(title, BUrl(addresses.front().c_str(), true).Host().String(), !landing.empty(), _Logo(), &remember);
+			wanted = AskDownload(title, BUrl(addresses.front().c_str(), true).Host().String(), moreInformation, _Logo(), &remember);
 			if (remember) {
-				const status_t kept = RememberDownload(answer);
+				const status_t kept = RememberDownload(wanted);
 				if (kept != B_OK)
 					spdlog::warn("could not keep the decision on downloading: {}", strerror(kept));
-				else
-					fSettings.download = DownloadSetting(answer);
 			}
 		}
-		if (answer != kDownload) {
+		if (!wanted) {
 			fSummaryTitle = "Cited paper not downloaded";
 			fSummary = "The links of '" + title + "' are kept with the Reference.";
-			if (answer == kDoNothing)
+			if (ask)
 				return B_CANCELED;
+			// (set to never: the work is read where it is)
 			if (landing.empty())
 				return B_NOT_ALLOWED;
 			*page = landing;
