@@ -147,8 +147,8 @@ private:
 	void						_FetchReferences(const paperboy::Paper& paper, std::vector<paperboy::Reference>* references);
 	/** The title page of the document as the thumbnail of the file (setting `thumbnail`); one that is there stays unless @p replace. @return true if it was written */
 	bool						_WriteThumbnail(const entry_ref& file, bool replace);
-	/** The thumbnail of a paper is the one of its Reference, if that has none. */
-	void						_ShareThumbnail(const entry_ref& from, const entry_ref& to);
+	/** The thumbnail of a paper is the one of its Reference, if that has none or @p replace. */
+	void						_ShareThumbnail(const entry_ref& from, const entry_ref& to, bool replace = false);
 	/** @return true if the file was renamed after the pattern of the settings */
 	bool						_Rename(entry_ref* file, const paperboy::Paper& paper);
 	/** A title that the document gives: its Title field if that looks like a title, else its biggest text on the first page. */
