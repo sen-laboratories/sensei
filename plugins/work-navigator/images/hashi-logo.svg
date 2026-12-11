@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="HASHI Traditional Noh Masks Logo">
+  <defs>
+    
+    <linearGradient id="nohBeam" x1="14%" y1="4%" x2="80%" y2="88%">
+      <stop offset="0%" stop-color="#fff4cc" stop-opacity="0.52" />
+      <stop offset="55%" stop-color="#fff9e6" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="#fffdf9" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <linearGradient id="nohIvory" x1="18%" y1="8%" x2="86%" y2="94%">
+      <stop offset="0%" stop-color="#fffdf9" />
+      <stop offset="60%" stop-color="#f5ece0" />
+      <stop offset="100%" stop-color="#dccbb2" />
+    </linearGradient>
+
+    
+    <linearGradient id="nohSorrow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8ccad4" />
+      <stop offset="100%" stop-color="#458592" />
+    </linearGradient>
+
+    
+    <linearGradient id="nohFear" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f2a277" />
+      <stop offset="100%" stop-color="#bd512b" />
+    </linearGradient>
+
+    
+    <radialGradient id="nohNode" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#c9fdf8" />
+      <stop offset="60%" stop-color="#56ebe0" />
+      <stop offset="100%" stop-color="#24ada4" />
+    </radialGradient>
+  </defs>
+
+  
+  <ellipse cx="32" cy="57" rx="18" ry="3.0" fill="#173e4c" opacity="0.11" />
+
+  
+  <polygon points="10,3 28,3 56,50 26,55" fill="url(#nohBeam)" />
+
+  
+  
+  
+  <g transform="translate(17.5 32.5) rotate(-13) scale(0.84)">
+    <path d="M 0,-18 C 7.4,-18 11.2,-12.2 10.8,-4.5 C 10.5,1.2 9.4,5.2 7.8,10.0 C 5.8,14.6 2.8,17.2 0,17.6 C -2.8,17.2 -5.8,14.6 -7.8,10.0 C -9.4,5.2 -10.5,1.2 -10.8,-4.5 C -11.2,-12.2 -7.4,-18 0,-18 Z" fill="url(#nohSorrow)" stroke="#245a68" stroke-width="0.8" stroke-linejoin="round" />
+    <g opacity="0.74">
+      
+      <path d="M -7.3,-6.3 Q -4.6,-7.1 -2.1,-8.6" fill="none" stroke="#18434d" stroke-width="0.8" stroke-linecap="round" />
+      <path d="M 2.1,-8.6 Q 4.6,-7.1 7.3,-6.3" fill="none" stroke="#18434d" stroke-width="0.8" stroke-linecap="round" />
+      
+      <path d="M -7.4,-1.4 Q -4.7,-3.1 -2.1,-2.5 Q -4.6,-1.2 -7.4,-1.4 Z" fill="#18434d" />
+      <path d="M 2.1,-2.5 Q 4.7,-3.1 7.4,-1.4 Q 4.6,-1.2 2.1,-2.5 Z" fill="#18434d" />
+      
+      <path d="M -3.0,9.8 Q 0,7.9 3.0,9.8 Q 0,9.3 -3.0,9.8 Z" fill="#18434d" />
+    </g>
+  </g>
+
+  
+  
+  
+  <g transform="translate(46.5 32.5) rotate(13) scale(0.84)">
+    <path d="M 0,-18 C 7.6,-18 11.8,-11.8 11.4,-4.0 C 12.0,0.8 10.6,5.8 8.4,10.4 C 6.2,14.8 3.0,17.2 0,17.6 C -3.0,17.2 -6.2,14.8 -8.4,10.4 C -10.6,5.8 -12.0,0.8 -11.4,-4.0 C -11.8,-11.8 -7.6,-18 0,-18 Z" fill="url(#nohFear)" stroke="#702c16" stroke-width="0.8" stroke-linejoin="round" />
+    <g opacity="0.76">
+      
+      <path d="M -7.4,-6.8 Q -4.6,-9.2 -1.8,-6.3" fill="none" stroke="#541f0e" stroke-width="0.85" stroke-linecap="round" />
+      <path d="M 1.8,-6.3 Q 4.6,-9.2 7.4,-6.8" fill="none" stroke="#541f0e" stroke-width="0.85" stroke-linecap="round" />
+      
+      <path d="M -7.4,-2.3 Q -4.7,-4.6 -2.1,-2.1 Q -4.7,-0.4 -7.4,-2.3 Z" fill="#541f0e" />
+      <path d="M 2.1,-2.1 Q 4.7,-4.6 7.4,-2.3 Q 4.7,-0.4 2.1,-2.1 Z" fill="#541f0e" />
+      
+      <path d="M -3.7,9.6 Q 0,7.1 3.7,9.6 Q 0,11.6 -3.7,9.6 Z" fill="#541f0e" />
+    </g>
+  </g>
+
+  
+  
+  
+  <g transform="translate(32 32.5)">
+    
+    <path d="M 0,-18.2 C 7.5,-18.2 11.4,-12.5 11.2,-3.8 C 11.0,4.8 7.0,14.5 0,17.4 C -7.0,14.5 -11.0,4.8 -11.2,-3.8 C -11.4,-12.5 -7.5,-18.2 0,-18.2 Z" fill="url(#nohIvory)" stroke="#1e515e" stroke-width="0.95" stroke-linejoin="round" />
+
+    
+    <path d="M 1.4,-17.8 C 7.6,-17.4 10.9,-12.0 10.7,-3.8 C 10.5,4.4 6.7,13.8 0,16.8 C 4.2,12.4 6.2,4.5 6.2,-3.5 C 6.2,-10.8 4.6,-15.5 1.4,-17.8 Z" fill="#d2bfa2" opacity="0.48" />
+
+    
+    <path d="M -0.4,-17.8 C -5.2,-17.4 -9.8,-13.6 -10.8,-6.4 C -8.6,-11.4 -4.8,-14.6 -0.4,-15.5 Z" fill="#1e515e" />
+    <path d="M 0.4,-17.8 C 5.2,-17.4 9.8,-13.6 10.8,-6.4 C 8.6,-11.4 4.8,-14.6 0.4,-15.5 Z" fill="#1e515e" />
+
+    
+    <path d="M -6.3,-9.2 Q -4.2,-10.0 -2.2,-9.4" fill="none" stroke="#1e515e" stroke-width="0.85" stroke-linecap="round" opacity="0.72" />
+    <path d="M 2.2,-9.4 Q 4.2,-10.0 6.3,-9.2" fill="none" stroke="#1e515e" stroke-width="0.85" stroke-linecap="round" opacity="0.72" />
+
+    
+    <path d="M -7.3,-2.5 Q -4.7,-3.5 -2.2,-2.3 Q -4.7,-1.5 -7.3,-2.5 Z" fill="#1e515e" />
+    <path d="M 2.2,-2.3 Q 4.7,-3.5 7.3,-2.5 Q 4.7,-1.5 2.2,-2.3 Z" fill="#1e515e" />
+
+    
+    <path d="M 0.1,-2.6 L 0.5,3.8 Q 0.0,4.5 -0.8,4.0" fill="none" stroke="#b59d7c" stroke-width="0.75" stroke-linecap="round" />
+
+    
+    <path d="M -2.9,9.2 Q 0,8.5 2.9,9.2 Q 0,10.5 -2.9,9.2 Z" fill="#2c4a52" />
+    <path d="M -2.4,9.8 Q 0,10.9 2.4,9.8" fill="none" stroke="#c4562f" stroke-width="0.65" stroke-linecap="round" opacity="0.75" />
+  </g>
+
+  
+  
+  
+  <path d="M 16.5,46.0 Q 32,55.2 47.5,46.0" fill="none" stroke="#3cd4c8" stroke-width="1.0" stroke-linecap="round" />
+  <circle cx="16.5" cy="46.0" r="1.6" fill="url(#nohNode)" stroke="#1e515e" stroke-width="0.6" />
+  <circle cx="32.0" cy="50.6" r="1.85" fill="url(#nohNode)" stroke="#1e515e" stroke-width="0.65" />
+  <circle cx="47.5" cy="46.0" r="1.6" fill="url(#nohNode)" stroke="#1e515e" stroke-width="0.6" />
+</svg>

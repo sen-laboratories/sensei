@@ -27,7 +27,8 @@ sensei
     ├── sourcecode-extractor  extract, identify
     ├── spatial-navigator     navigate
     ├── temporal-navigator    navigate
-    └── text-reference-navigatornavigate
+    ├── text-reference-navigatornavigate
+    └── work-navigator        navigate
 ```
 
 | Plugin | Package | Features | Handles | Produces | Signature |
@@ -52,6 +53,7 @@ sensei
 | `spatial-navigator` (SEN Spatial Navigator) | `sen_plugin_spatial_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.spatial.within`, `relation/x-vnd.sen-labs.relation.spatial.covered-by`, `relation/x-vnd.sen-labs.relation.spatial.touch`, `relation/x-vnd.sen-labs.relation.spatial.overlap`, `relation/x-vnd.sen-labs.relation.spatial.equal`, `relation/x-vnd.sen-labs.relation.spatial.nearby` | - | `application/x-vnd.sen-plugin.sen-labs.spatial-navigator` |
 | `temporal-navigator` (SEN Temporal Navigator) | `sen_plugin_temporal_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.temporal.between`, `relation/x-vnd.sen-labs.relation.temporal.meets`, `relation/x-vnd.sen-labs.relation.temporal.overlaps`, `relation/x-vnd.sen-labs.relation.temporal.during`, `relation/x-vnd.sen-labs.relation.temporal.equals` | - | `application/x-vnd.sen-plugin.sen-labs.temporal-navigator` |
 | `text-reference-navigator` (SENSEI Text Reference Navigator) | `sen_plugin_text_reference_navigator` 0.0.1 | navigate | `relation/x-vnd.sen-labs.relation.textref`, `relation/x-vnd.sen-labs.relation.sourcecode.include` | - | `application/x-vnd.sen-plugin.sen-labs.text-reference-navigator` |
+| `work-navigator` (SEN Hashi (Work Navigator)) | `sen_plugin_work_navigator` 0.1.0 | navigate | `relation/x-vnd.sen-labs.relation.adaptation` | - | `application/x-vnd.sen-plugin.sen-labs.work-navigator` |
 
 **authorship-navigator**: SEN module to open the author of a book (the target of an Authorship relation) with the application of the person.
 
@@ -92,3 +94,5 @@ sensei
 **temporal-navigator**: Works out the temporal relations between events and other timed files when they are opened: before and after, meets and met by, overlaps and overlapped by, during and contains, equals. From their start, end and duration, exact or not (Allen's interval algebra).
 
 **text-reference-navigator**: SEN module to open the targets of TextReference relations (a line, a column, a selection of a text) in the editor, with the places mapped to its arguments.
+
+**work-navigator**: HASHI (Hybrid Adaptation & Semantic Hyperlink Integrator). Finds what a movie, book or play is based on, in Wikidata, by the ids that the file already has (Wikidata, TMDB, IMDb, OpenLibrary): the relation Adaptation between works of different media.

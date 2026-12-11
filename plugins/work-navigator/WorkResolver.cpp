@@ -1,0 +1,348 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+
+#include "WorkResolver.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <Directory.h>
+#include <MimeType.h>
+#include <Node.h>
+#include <NodeInfo.h>
+#include <Query.h>
+#include <Volume.h>
+#include <VolumeRoster.h>
+#include <fs_attr.h>
+
+#include <algorithm>
+
+#include <sen/Sen.h>
+#include <sen/SenAttributes.h>
+#include <sen/SenMessages.h>
+#include <sen/SenAttrInfo.h>
+#include <sen/SenList.h>
+#include <sen/SenOntoBooks.h>
+#include <sen/SenOntoCore.h>
+#include <sen/SenOntoMovies.h>
+#include <sen/Sensei.h>
+#include <sen/SenSocketHttp.h>
+
+#include "../../common/EntityFile.h"
+
+namespace hashi {
+
+namespace {
+
+const char* const kUserAgent = "SEN-Hashi/0.1 (Haiku; https://sen-labs.org)";
+const char* const kPluginSignature = "application/x-vnd.sen-plugin.sen-labs.work-navigator";
+const char* const kSameAs = "schema:sameAs";
+const char* const kTitle = "dc:title";
+const char* const kKeyPrefix = "wd:";
+const size_t kMostWorks = 8;		// (what one work is based on: a film is based on one or two works, an anthology on many)
+
+/** the separator of the list attribute of a type, as its attribute info says it (a comma if it says nothing) */
+char
+SeparatorOf(const char* mimeType, const char* attribute)
+{
+	BMessage info;
+	BMimeType type(mimeType);
+	if (type.InitCheck() == B_OK && type.GetAttrInfo(&info) == B_OK) {
+		const sen::ListConfig config = sen::ListConfigOf(info, attribute);
+		if (config.isList)
+			return config.separator;
+	}
+	return ',';
+}
+
+work::Kind
+KindOfEntityType(const char* type)
+{
+	if (strcmp(type, sen::onto::movies::mime::kMovie) == 0)
+		return work::Kind::Movie;
+	if (strcmp(type, sen::onto::books::mime::kBook) == 0)
+		return work::Kind::Book;
+	return work::Kind::Unknown;
+}
+
+/** the type of a file for SEN: its semantic type if it has one, else its type for Haiku */
+std::string
+TypeOf(const entry_ref& file)
+{
+	BNode node(&file);
+	BString type;
+	if (node.ReadAttrString(sen::attr::kType, &type) == B_OK && type.Length() > 0)
+		return type.String();
+	char mime[B_MIME_TYPE_LENGTH];
+	mime[0] = '\0';
+	BNodeInfo(&node).GetType(mime);
+	return mime;
+}
+
+/** the name of a work as a menu shows it: the title and the year (Blade Runner (1982)) */
+std::string
+NameOf(const work::Work& work)
+{
+	std::string name = work.label.empty() ? work.id : work.label;
+	if (work.year > 0)
+		name += " (" + std::to_string(work.year) + ")";
+	return name;
+}
+
+}	// namespace
+
+
+Resolver::Resolver(bool debug)
+	:
+	fDebug(debug),
+	fLanguage("en")
+{
+}
+
+
+status_t
+Resolver::_Get(const std::string& url, std::string* body)
+{
+	int status = 0;
+	std::string text;
+	const status_t result = sen::http::SocketGet(url, kUserAgent, "application/json", &text, &status);
+	if (fDebug)
+		printf("GET %s -> %s, HTTP %d, %d bytes\n", url.c_str(), strerror(result), status, (int)text.size());
+	if (result != B_OK)
+		return result;
+	if (status == 404)
+		return B_ENTRY_NOT_FOUND;
+	if (status != 200)
+		return status == 429 || status >= 500 ? B_BUSY : B_ERROR;
+	*body = text;
+	return B_OK;
+}
+
+
+bool
+Resolver::_GetWork(const std::string& id, work::Work* work)
+{
+	const auto found = fWorks.find(id);
+	if (found != fWorks.end()) {
+		*work = found->second;
+		return !work->id.empty();
+	}
+	std::string body;
+	work::Work result;
+	if (_Get(work::EntityUrl(id), &body) != B_OK || !work::ParseEntity(body, id, fLanguage, &result))
+		result = work::Work();		// (not asked again in this run)
+	fWorks[id] = result;
+	*work = result;
+	return !result.id.empty();
+}
+
+
+bool
+Resolver::_FindItem(const work::Ids& ids, std::string* id)
+{
+	if (!ids.wikidata.empty()) {
+		*id = ids.wikidata;
+		return true;
+	}
+	std::string property, value, body;
+	if (!work::LookupBy(ids, &property, &value) || _Get(work::SearchUrl(property, value), &body) != B_OK)
+		return false;
+	// (an id of another source names one item; two items with it are two mistakes of the sources: nothing is guessed)
+	const std::vector<std::string> hits = work::ParseSearch(body);
+	if (hits.size() != 1)
+		return false;
+	*id = hits[0];
+	return true;
+}
+
+
+std::vector<std::string>
+Resolver::_ParentsOf(const std::string& classId)
+{
+	const auto found = fParents.find(classId);
+	if (found != fParents.end())
+		return found->second;
+	std::vector<std::string> parents;
+	std::string body;
+	std::vector<std::pair<std::string, std::vector<std::string>>> answered;
+	if (_Get(work::ClassesUrl({classId}), &body) == B_OK && work::ParseParents(body, &answered)) {
+		for (const auto& each : answered) {
+			if (each.first == classId)
+				parents = each.second;
+		}
+	}
+	fParents[classId] = parents;
+	return parents;
+}
+
+
+work::Kind
+Resolver::_KindOf(const work::Work& work)
+{
+	return work::KindOf(work.classes, [this](const std::string& classId) { return _ParentsOf(classId); });
+}
+
+
+const std::vector<Resolver::Candidate>&
+Resolver::_Candidates(work::Kind kind)
+{
+	const int key = (int)kind;
+	if (fCandidatesRead[key])
+		return fCandidates[key];
+	fCandidatesRead[key] = true;
+
+	// the files of the entity type on all volumes (BEOS:TYPE is indexed everywhere), with the ids that they say they have elsewhere
+	std::vector<Candidate>& candidates = fCandidates[key];
+	BVolumeRoster roster;
+	BVolume volume;
+	while (roster.GetNextVolume(&volume) == B_OK) {
+		if (!volume.KnowsQuery())
+			continue;
+		BQuery query;
+		query.SetVolume(&volume);
+		query.PushAttr("BEOS:TYPE");
+		query.PushString(work::EntityTypeOf(kind));
+		query.PushOp(B_EQ);
+		if (query.Fetch() != B_OK)
+			continue;
+		entry_ref ref;
+		while (query.GetNextRef(&ref) == B_OK) {
+			BNode node(&ref);
+			BString sameAs;
+			if (node.InitCheck() != B_OK || node.ReadAttrString(kSameAs, &sameAs) != B_OK)
+				continue;
+			Candidate candidate;
+			candidate.ref = ref;
+			candidate.ids = work::IdsOfAddresses(sameAs.String());
+			if (candidate.ids.Any())
+				candidates.push_back(candidate);
+		}
+	}
+	return candidates;
+}
+
+
+bool
+Resolver::_FindLocal(work::Kind kind, const work::Work& work, entry_ref* found)
+{
+	const work::Ids ids = work.ToIds();
+	for (const Candidate& candidate : _Candidates(kind)) {
+		// (any id that both have is the work: they are the ids of one item)
+		if ((!ids.wikidata.empty() && ids.wikidata == candidate.ids.wikidata) || (!ids.tmdbMovie.empty() && ids.tmdbMovie == candidate.ids.tmdbMovie)
+				|| (!ids.imdb.empty() && ids.imdb == candidate.ids.imdb) || (!ids.openLibraryWork.empty() && ids.openLibraryWork == candidate.ids.openLibraryWork)) {
+			*found = candidate.ref;
+			return true;
+		}
+	}
+	return false;
+}
+
+
+status_t
+Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* reply)
+{
+	if (strcmp(relationType, sen::onto::core::mime::kAdaptation) != 0)
+		return B_OK;
+
+	// the file says where else it is known (a movie: Wikidata, TMDB, IMDb; a book: OpenLibrary); a file that says nothing is not guessed from its title
+	BNode node(&file);
+	BString sameAs;
+	if (node.InitCheck() != B_OK || node.ReadAttrString(kSameAs, &sameAs) != B_OK)
+		return B_OK;
+	const work::Ids ids = work::IdsOfAddresses(sameAs.String());
+	std::string id;
+	if (!ids.Any() || !_FindItem(ids, &id)) {
+		if (fDebug)
+			printf("%s: no item in Wikidata for it\n", file.name);
+		return B_OK;
+	}
+	work::Work source;
+	if (!_GetWork(id, &source))
+		return B_ERROR;		// (Wikidata did not answer: the relation is asked for again, nothing is stored)
+
+	int32 found = 0, skipped = 0;
+	for (size_t i = 0; i < source.basedOn.size() && i < kMostWorks; i++) {
+		work::Work target;
+		if (!_GetWork(source.basedOn[i], &target))
+			continue;
+		const work::Kind kind = _KindOf(target);
+		if (kind == work::Kind::Unknown) {
+			skipped++;		// (a person, an event, a game: not a work of the media of SEN)
+			if (fDebug)
+				printf("%s (%s): neither a movie nor a written work, left out\n", target.label.c_str(), target.id.c_str());
+			continue;
+		}
+
+		BMessage item;
+		item.AddString(sen::key::kItemId, (std::string(kKeyPrefix) + target.id).c_str());
+		item.AddString(sensei::key::kName, NameOf(target).c_str());
+		entry_ref local;
+		if (_FindLocal(kind, target, &local)) {
+			item.AddRef(sen::key::kTargetRef, &local);
+		} else {
+			// what an entity is made from (the title and where else the work is known); the rest is up to the enrichment of the entity
+			const char* type = work::EntityTypeOf(kind);
+			const char separator = SeparatorOf(type, kSameAs);
+			item.AddString(sen::conf::kMaterialiseAs, type);
+			item.AddString(sen::conf::kMaterialiseBy, kPluginSignature);
+			item.AddString(kTitle, target.label.c_str());
+			item.AddString(kSameAs, sen::list::Join(work::AddressesOf(target.ToIds()), separator).c_str());
+		}
+		item.AddString(sen::onto::core::attr::kRelProvenance, work::AddressOf(source.id).c_str());
+		reply->AddMessage(sensei::key::kTargets, &item);
+		found++;
+	}
+	printf("%s: based on %d work(s)%s\n", file.name, (int)found, skipped > 0 ? " (others left out)" : "");
+	return B_OK;
+}
+
+
+status_t
+Resolver::Materialise(const entry_ref& file, const BMessage& request, BMessage* reply)
+{
+	BMessage libraries;
+	request.FindMessage(sensei::key::kLibraries, &libraries);
+
+	BMessage item;
+	for (int32 index = 0; request.FindMessage(sensei::key::kItems, index, &item) == B_OK; index++) {
+		const std::string key = item.GetString(sen::key::kItemId, "");
+		const std::string type = item.GetString(sen::conf::kMaterialiseAs, "");
+		const std::string title = item.GetString(kTitle, "");
+		if (key.compare(0, strlen(kKeyPrefix), kKeyPrefix) != 0 || KindOfEntityType(type.c_str()) == work::Kind::Unknown || title.empty())
+			continue;
+		const std::string id = key.substr(strlen(kKeyPrefix));
+		const std::string sameAs = item.GetString(kSameAs, "");
+
+		entry_ref library, entity;
+		const bool haveLibrary = libraries.FindRef(type.c_str(), &library) == B_OK;
+		bool created = false;
+		// the entity of this work is the file that says so (its Wikidata item), whatever its name
+		const status_t result = sensei::FindOrCreateEntityFile(file, type.c_str(), title.c_str(), id.c_str(),
+			[&id](BNode& node) {
+				BString text;
+				return node.ReadAttrString(kSameAs, &text) == B_OK && work::IdsOfAddresses(text.String()).wikidata == id;
+			},
+			&entity, &created, haveLibrary ? &library : NULL);
+		if (result != B_OK) {
+			fprintf(stderr, "could not make the entity of %s (%s): %s\n", title.c_str(), id.c_str(), strerror(result));
+			continue;
+		}
+		if (created) {
+			BNode node(&entity);
+			node.WriteAttr(kTitle, B_STRING_TYPE, 0, title.c_str(), title.size() + 1);
+			node.WriteAttr(kSameAs, B_STRING_TYPE, 0, sameAs.c_str(), sameAs.size() + 1);
+			// the semantic type: what a file is for SEN (its type for Haiku stays)
+			node.WriteAttr(sen::attr::kType, B_STRING_TYPE, 0, type.c_str(), type.size() + 1);
+		}
+		BMessage answer;
+		answer.AddRef(sen::key::kTargetRef, &entity);
+		answer.AddString(sen::key::kItemId, key.c_str());
+		reply->AddMessage(sensei::key::kTargets, &answer);
+		printf("%s: %s %s\n", title.c_str(), created ? "made" : "found", entity.name);
+	}
+	return B_OK;
+}
+
+}	// namespace hashi
