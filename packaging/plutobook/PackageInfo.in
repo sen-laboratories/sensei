@@ -1,0 +1,33 @@
+name			plutobook
+version			@VERSION@-@REVISION@
+architecture	x86_64
+summary			"HTML rendering library for paged media"
+description		"PlutoBook lays out HTML and CSS into pages and draws them with Cairo, without a browser engine. JavaScript is not run."
+packager		"Gregor B. Rosenauer <semantic.extensions@gmail.com>"
+vendor			"SEN Labs e.U."
+copyrights		{
+	"2022-2026 Samuel Ugochukwu"
+}
+licenses		{
+	"Mozilla Public License v2.0"
+}
+urls			{
+	"https://github.com/plutoprint/plutobook"
+}
+provides		{
+	plutobook = @VERSION@-@REVISION@
+	lib:libplutobook = @VERSION@ compat >= 0.21
+}
+requires		{
+	haiku
+	lib:libcairo >= 2
+	lib:libcurl >= 4
+	lib:libexpat >= 1
+	lib:libfontconfig >= 1
+	lib:libfreetype >= 6
+	lib:libharfbuzz
+	lib:libicudata >= 74
+	lib:libicuuc >= 74
+	lib:libturbojpeg
+	lib:libwebp >= 7
+}

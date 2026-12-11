@@ -70,7 +70,7 @@ The attributes are the same for all formats and use the vocabularies that exist 
 | `schema:encoding` | message | one `schema:MediaObject` per place to read the paper (best first): `schema:contentUrl`, `schema:encodingFormat`, `SEN:source` (`unpaywall` or `openalex`), `SEN:oaStatus`, `SEN:version`, `schema:license`, `SEN:isBest` |
 | `SEN:citationCount` | int32 | how often the paper is cited |
 | `paperboy:state` | message | what the plugin found out: `status` (`ok`, `doi_not_found`, `not_in_openalex`), `checked`, `doiSource`, `openAlexId`, `unpaywall`, and a `reference` message per cited work (`id`, `doi`, `title`, `year`; up to 500), so that the extraction needs no network |
-| `Media:Thumbnail` | raw | the title page (first page of the PDF or EPUB) as a PNG of at most 800 pixels, for the icon views of the file manager and readable when enlarged; one that is there stays (`thumbnail`, `--thumbnail` makes it by hand) |
+| `Media:Thumbnail` | raw | the title page (first page of the PDF or EPUB) as a PNG of at most 800 pixels, for the icon views of the file manager and readable when enlarged; for the bookmark of a web publication the first screen of its page, which its Reference takes over (drawn by [PlutoBook](https://github.com/plutoprint/plutobook), which runs no JavaScript: a page that only a script fills gets none; made in the background after the bookmark is saved); one that is there stays (`thumbnail`, `--thumbnail` makes it by hand, also for a bookmark or a Reference) |
 | `META:TYPE` | string | `document/scientific-paper` (with the Haiku type `BEOS:TYPE` made sure first) |
 
 The attributes live in BFS: they are lost when the file is copied to another file system. `dc:identifier` is indexed on the volume of an enriched file (needed to find cited papers on this computer); packagefs cannot be indexed.
@@ -218,7 +218,7 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `title_match` | yes | a cited work with no DOI and no arXiv id is the file on this computer with the same title, a year that is the same or one off and the same first author (a Reference before a file; two different works that fit are no answer) |
 | `topics` | yes | make Topic and Label entities of the classification and the keywords of an enriched paper and associate the paper and its Reference with them |
 | `intents` | yes | the citations of a paper get the intents and the influence that Semantic Scholar says (one request, no key) |
-| `thumbnail` | yes | the title page becomes the thumbnail of the file (an existing thumbnail stays, unless `overwrite`) |
+| `thumbnail` | yes | the title page becomes the thumbnail of the file, the page of a web publication that of its bookmark and Reference (an existing thumbnail stays, unless `overwrite`) |
 | `max_pages` | 3 | pages from the start that are searched for a DOI |
 | `local_only` | no | extraction: only cited papers that are on this computer |
 | `download` | ask | the free copy of a cited paper that is opened: `ask` first, `always` download, or `never` (only keep the link). `SEN_PAPERBOY_DOWNLOAD` sets it for one run |
@@ -245,6 +245,7 @@ The end-to-end tests with the real SEN server are in `sen-core/tests/vm/Paperboy
 | `App.cpp` | the application: command line, requests of the server, settings |
 | `Paperboy.cpp` | identify, enrich, extract: how the pieces fit |
 | `PaperText.cpp` | text and fields of the first pages, the title page as a picture, the page that a printed page number is (MuPDF) |
+| `PaperWebPicture.cpp` | the first screen of a web page as a picture (PlutoBook, built by `packaging/plutobook`) |
 | `PaperHttp.cpp` | the polite HTTP client |
 | `PaperStore.cpp` | reading and writing attributes, finding cited papers on this computer |
 | `PaperWork.cpp` | the Reference of a paper, the Publication relation, opening a cited work at its place |

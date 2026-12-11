@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fcntl.h>
+#include <spawn.h>
+#include <unistd.h>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -54,6 +57,7 @@
 #include "PaperString.h"
 #include "PaperText.h"
 #include "PaperTitle.h"
+#include "PaperWebPicture.h"
 #include "PaperWork.h"
 #include "../../common/ThumbnailUtil.h"
 
@@ -667,14 +671,45 @@ Paperboy::_FetchReferences(const Paper& paper, std::vector<Reference>* reference
 }
 
 
+/** the signature of the plugin, as in Resources.rdef */
+static constexpr char kPluginSignature[] = "application/x-vnd.sen-plugin.sen-labs.paperboy";
+
+
+static bool
+HasThumbnail(const entry_ref& file)
+{
+	attr_info info;
+	return BNode(&file).GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) == B_OK && info.size > 0;
+}
+
+
 status_t
-Paperboy::MakeThumbnail(const entry_ref& file)
+Paperboy::MakeThumbnail(const entry_ref& file, bool replace)
 {
 	const bool wanted = fSettings.thumbnail;
 	fSettings.thumbnail = true;
-	const bool written = _WriteThumbnail(file, true);
+	bool done = false;
+	if (store::IsReference(file)) {
+		const std::vector<entry_ref> publications = work::PublicationsOf(file);
+		for (const entry_ref& publication : publications)
+			_WriteThumbnail(publication, replace);
+		// the one of the best publication (a file before the bookmark of the page), else of any that has one
+		const int best = work::PreferredPublication(publications);
+		if (best >= 0 && HasThumbnail(publications[best]))
+			_ShareThumbnail(publications[best], file, replace);
+		else {
+			for (const entry_ref& publication : publications) {
+				if (HasThumbnail(publication)) {
+					_ShareThumbnail(publication, file, replace);
+					break;
+				}
+			}
+		}
+		done = HasThumbnail(file);
+	} else
+		done = _WriteThumbnail(file, replace) || (!replace && HasThumbnail(file));
 	fSettings.thumbnail = wanted;
-	return written ? B_OK : B_ERROR;
+	return done ? B_OK : B_ERROR;
 }
 
 
@@ -690,7 +725,11 @@ Paperboy::_WriteThumbnail(const entry_ref& file, bool replace)
 	// 800 pixels on the longer side: the file manager scales it down for its icons, and the picture that a click in Shoji enlarges can still be read, without making the file much larger
 	BPath path(&file);
 	std::string png;
-	if (RenderTitlePage(path.Path(), 800, &png) != B_OK || png.empty())
+	const std::string address = work::BookmarkAddress(file);
+	if (!address.empty()) {
+		if (fSettings.localOnly || RenderWebPage(address, 800, &png) != B_OK)
+			return false;
+	} else if (RenderTitlePage(path.Path(), 800, &png) != B_OK || png.empty())
 		return false;
 	const status_t status = WriteThumbnail(&file, png);
 	if (status != B_OK)
@@ -1282,6 +1321,36 @@ Paperboy::_KeepBookmark(const entry_ref& reference, const std::string& address, 
 	const status_t status = work::KeepBookmark(reference, address, title);
 	if (status != B_OK)
 		spdlog::warn("could not keep the bookmark of {}: {}", reference.name, strerror(status));
+	else
+		_PreviewInBackground(reference);
+}
+
+
+void
+Paperboy::_PreviewInBackground(const entry_ref& reference)
+{
+	if (!fSettings.thumbnail || fSettings.localOnly)
+		return;
+	// (only the plugin itself can be started this way: not a test program that is built from its sources)
+	app_info info;
+	if (be_app == NULL || be_app->GetAppInfo(&info) != B_OK || strcasecmp(info.signature, kPluginSignature) != 0)
+		return;
+	const BPath program(&info.ref), file(&reference);
+	if (program.InitCheck() != B_OK || file.InitCheck() != B_OK)
+		return;
+	std::string arguments[] = { program.Path(), "--thumbnail", "--missing", file.Path() };
+	char* argv[] = { &arguments[0][0], &arguments[1][0], &arguments[2][0], &arguments[3][0], NULL };
+	// (its output goes nowhere: whoever reads the output of this process must not have to wait for that one, too)
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	pid_t process = 0;
+	const int error = posix_spawn(&process, argv[0], &actions, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&actions);
+	if (error != 0)
+		spdlog::warn("could not start the preview of {}: {}", reference.name, strerror(error));
 }
 
 

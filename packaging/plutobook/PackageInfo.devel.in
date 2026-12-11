@@ -1,0 +1,23 @@
+name			plutobook_devel
+version			@VERSION@-@REVISION@
+architecture	x86_64
+summary			"HTML rendering library for paged media (development files)"
+description		"Headers and the link to the library, to build programs that use PlutoBook."
+packager		"Gregor B. Rosenauer <semantic.extensions@gmail.com>"
+vendor			"SEN Labs e.U."
+copyrights		{
+	"2022-2026 Samuel Ugochukwu"
+}
+licenses		{
+	"Mozilla Public License v2.0"
+}
+urls			{
+	"https://github.com/plutoprint/plutobook"
+}
+provides		{
+	plutobook_devel = @VERSION@-@REVISION@
+	devel:libplutobook = @VERSION@ compat >= 0.21
+}
+requires		{
+	plutobook == @VERSION@-@REVISION@ base
+}

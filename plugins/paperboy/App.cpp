@@ -4,6 +4,7 @@
  */
 
 #include "App.h"
+
 #include "../../common/Myself.h"
 #include "../../common/Notice.h"
 #include "../../common/OpenTarget.h"
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #include <Alert.h>
 #include <Entry.h>
@@ -40,6 +42,9 @@
 const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.paperboy";
 
 namespace {
+
+/** the longest that making the thumbnails of a file may take */
+constexpr unsigned kThumbnailSeconds = 120;
 
 /** the file with the settings, next to those of SEN */
 const char* const kSettingsFile = "sen/paperboy.settings";
@@ -179,7 +184,8 @@ App::_PrintUsage(const char* error) const
 		"  --auto            enrich: if several papers have the title, take the best without asking (see the setting choose)\n"
 		"  --no-unpaywall    do not ask Unpaywall, use the open access data of OpenAlex\n"
 		"  --text            print the text of all pages (a form feed between them), what the reference list is read from\n"
-		"  --thumbnail       write the title page as the thumbnail of the file (replaces one that is there)\n"
+		"  --thumbnail       write the thumbnail of the file: the title page of a document, the page of a bookmark, of a Reference those of its publications (replaces what is there)\n"
+		"  --missing         thumbnail: only where there is none\n"
 		"  --open            open a cited work like a double click on the citation: a Reference in the file that is its publication, at the page of the cited work\n"
 		"  --page <number>   open: the page of the cited work (a printed page number) when the file has none\n"
 		"  --facts           print what is read from the beginning of the document (the fields, the title, the first page)\n"
@@ -199,7 +205,7 @@ App::ArgvReceived(int32 argc, char** argv)
 	uint32 what = sensei::cmd::kExtract;
 	bool open = false;
 	int32 openPage = 0;
-	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false, moveAbstracts = false;
+	bool self = false, local = false, rename = false, noRename = false, overwrite = false, facts = false, text = false, thumbnail = false, missing = false, moveAbstracts = false;
 	std::vector<std::string> files;
 
 	for (int32 i = 1; i < argc; i++) {
@@ -236,6 +242,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			text = true;
 		} else if (strcmp(arg, "--thumbnail") == 0) {
 			thumbnail = true;
+		} else if (strcmp(arg, "--missing") == 0) {
+			missing = true;
 		} else if (strcmp(arg, "--overwrite") == 0) {
 			overwrite = true;
 		} else if (strcmp(arg, "--auto") == 0) {
@@ -302,8 +310,11 @@ App::ArgvReceived(int32 argc, char** argv)
 			continue;
 		}
 		if (thumbnail) {
-			const status_t made = _Service()->MakeThumbnail(ref);
-			std::cout << file << (made == B_OK ? ": thumbnail written" : ": no thumbnail") << std::endl;
+			// (a page that never finishes loading must not leave a process behind)
+			alarm(kThumbnailSeconds);
+			const status_t made = _Service()->MakeThumbnail(ref, !missing);
+			alarm(0);
+			std::cout << file << (made == B_OK ? ": has its thumbnail" : ": no thumbnail") << std::endl;
 			if (made != B_OK)
 				fExitCode = 1;
 			continue;

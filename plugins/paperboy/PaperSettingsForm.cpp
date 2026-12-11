@@ -58,7 +58,7 @@ const Field kFields[] = {
 	{"rename", kBool, "Rename the file after the paper", "The names of papers say nothing (the numbers of a conference)."},
 	{"rename_pattern", kText, "Name pattern", "Tokens: {year} {first_author} {title} {doi}, for example {year}_{first_author}_{title}."},
 	{"rename_underscores", kBool, "Underscores instead of blanks in the new name", ""},
-	{"thumbnail", kBool, "The title page as the thumbnail", "Shown in the icon views of the file manager; a thumbnail that the file has stays."},
+	{"thumbnail", kBool, "A preview as the thumbnail", "The title page of a paper, or the web page of a web publication. A thumbnail that the file has stays."},
 	// Entries made for a paper
 	{"reference", kBool, "Make the Reference of a paper", "The work that the file is a publication of (an entity in the Library); the institutions of the paper are related to it."},
 	{"authors", kText, "Authors become people", "The authors of an enriched paper are made files next to it, with the Authorship relation."},

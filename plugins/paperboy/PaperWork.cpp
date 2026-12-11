@@ -92,7 +92,9 @@ IsBookmark(const entry_ref& file)
 	return node.InitCheck() == B_OK && BNodeInfo(&node).GetType(type) == B_OK && strcasecmp(type, kBookmarkType) == 0;
 }
 
-/** the address that a bookmark points to, empty for any other file */
+}	// namespace
+
+
 std::string
 BookmarkAddress(const entry_ref& file)
 {
@@ -102,8 +104,6 @@ BookmarkAddress(const entry_ref& file)
 		return std::string();
 	return address.String();
 }
-
-}	// namespace
 
 
 int

@@ -75,8 +75,12 @@ public:
 	/** The headline of the notification for it: "Paper enriched (OpenAlex)" (where it was found), "Title from the document" or "Paper not enriched". */
 	const std::string&			SummaryTitle() const { return fSummaryTitle; }
 
-	/** Writes the title page as the thumbnail of the file, replacing one that is there (--thumbnail). @return B_OK, or why not */
-	status_t					MakeThumbnail(const entry_ref& file);
+	/**
+	 * Writes the thumbnail of a file (--thumbnail): the title page of a document, the first screen of the page of a bookmark; of a Reference those of its publications, and it takes
+	 * the one of the best. @param replace replace a thumbnail that is there (else only what is missing is made)
+	 * @return B_OK if the file has a thumbnail then
+	 */
+	status_t					MakeThumbnail(const entry_ref& file, bool replace);
 
 	/** Prints what is read from the beginning of the document (fields, the title-like text, the first page): what a lookup works with. */
 	status_t					PrintFacts(const entry_ref& file);
@@ -104,6 +108,8 @@ private:
 	/** writes what a page says of a work into its Reference; fSummary says what is wrong */
 	status_t					_KeepPage(const entry_ref& file, const paperboy::WebPage& page, bool overwrite);
 	void						_KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title);
+	/** The thumbnails of the web page of a Reference are made by a process of their own: drawing a page takes seconds, and nobody waits for it. */
+	void						_PreviewInBackground(const entry_ref& reference);
 	/**
 	 * The page of a cited work that has no id: the address of the Reference, else the one that the web search finds. @p paper is set instead of @p address if the search led to the paper itself.
 	 */

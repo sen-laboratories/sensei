@@ -91,6 +91,9 @@ std::string PublicationName(const std::string& title);
  */
 status_t KeepBookmark(const entry_ref& reference, const std::string& address, const std::string& title);
 
+/** The address that a bookmark points to, "" for any other file. */
+std::string BookmarkAddress(const entry_ref& file);
+
 /** The best of the publications of a work to read: a file before the bookmark of its page, not a preprint, else the first. @return the index in @p publications, -1 if there are none */
 int PreferredPublication(const std::vector<entry_ref>& publications);
 

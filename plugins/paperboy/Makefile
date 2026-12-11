@@ -33,7 +33,7 @@ APP_MIME_SIG = application/x-vnd.sen-plugin.sen-labs.paperboy
 #	means this Makefile will not work correctly if two source files with the
 #	same name (source.c or source.cpp) are included from different directories.
 #	Also note that spaces in folder names do not work well with this Makefile.
-SRCS =  App.cpp PaperSettingsForm.cpp PaperDownloadDialog.cpp Paperboy.cpp PaperAuthors.cpp PaperClasses.cpp PaperCitationItems.cpp PaperInstitutions.cpp PaperHttp.cpp PaperStore.cpp PaperText.cpp PaperWork.cpp \
+SRCS =  App.cpp PaperSettingsForm.cpp PaperDownloadDialog.cpp Paperboy.cpp PaperAuthors.cpp PaperClasses.cpp PaperCitationItems.cpp PaperInstitutions.cpp PaperHttp.cpp PaperStore.cpp PaperText.cpp PaperWebPicture.cpp PaperWork.cpp \
 	core/PaperAbstract.cpp core/PaperAffiliations.cpp core/PaperApi.cpp core/PaperDate.cpp core/PaperDoi.cpp core/PaperJson.cpp \
 	core/PaperChoice.cpp core/PaperCitations.cpp core/PaperConfidence.cpp core/PaperIntents.cpp core/PaperName.cpp core/PaperNomenclature.cpp core/PaperPeople.cpp core/PaperReferences.cpp core/PaperSettings.cpp core/PaperSources.cpp core/PaperString.cpp core/PaperTerms.cpp core/PaperTitle.cpp core/PaperWeb.cpp core/PaperSearch.cpp \
 	../../common/ThumbnailUtil.cpp
@@ -62,7 +62,7 @@ RSRCS =
 #	- 	if your library does not follow the standard library naming scheme,
 #		you need to specify the path to the library and it's name.
 #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
-LIBS =  be translation bnetapi netservices2 mupdf1.28 spdlog fmt $(STDCPPLIBS)
+LIBS =  be translation bnetapi netservices2 mupdf1.28 plutobook spdlog fmt $(STDCPPLIBS)
 
 #	Specify additional paths to directories following the standard libXXX.so
 #	or libXXX.a naming scheme. You can specify full paths or paths relative
@@ -78,7 +78,8 @@ SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY) \
 	/boot/system/develop/headers/private/netservices \
 	/boot/system/develop/headers/private/netservices2 \
 	/boot/system/develop/headers/private/shared \
-	/boot/system/develop/headers/mupdf1.28 /boot/home/config/develop/headers/mupdf1.28
+	/boot/system/develop/headers/mupdf1.28 /boot/home/config/develop/headers/mupdf1.28 \
+	/boot/system/develop/headers/plutobook
 
 #	Additional paths paths to look for local headers. These use the form
 #	#include "header". Directories that contain the files in SRCS are
