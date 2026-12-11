@@ -24,6 +24,8 @@ struct Settings {
 	bool crew = true;
 	/** make people of the cast, with a Contribution (the role Actor, the character and the place in the credits) */
 	bool cast = true;
+	/** make a Topic entity of each genre of the movie (Science Fiction, Adventure...) and associate the movie with it; the topics are the ones that papers and books about the same subject share */
+	bool genres = true;
 	/** the most actors that are made (the crew is only the key jobs); as `choose`, from the settings that all plugins share (Max. number of entities to extract) */
 	int maxCast = 10;
 };

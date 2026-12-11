@@ -13,15 +13,19 @@
 #include <math.h>
 #include <string.h>
 
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
 #include "App.h"
 #include "Authors.h"
 #include "BookRanking.h"
+#include "BookSubjects.h"
+#include "../../common/Classification.h"
 #include "../../common/Notice.h"
 #include "../../common/ThumbnailUtil.h"
 #include <sen/SenAbout.h>
+#include <sen/SenList.h>
 #include <sen/SenChoice.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sen.h>
@@ -227,6 +231,8 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
     fMapper->AddAlias(sen::onto::books::attr::kTitle, "title");
     fMapper->AddAlias(sensei::key::kName, "title");    // add file name as fallback if the title is empty
     fMapper->AddAlias(sen::onto::books::attr::kDate, "publish_year");
+    // the work at OpenLibrary: the ids that other sources know it by lead from here to its relations (an adaptation, see the plugin Hashi)
+    fMapper->AddAlias(sen::onto::books::attr::kSameAs, "openlibrary_work_url");
 
     // keep these for later to save another lookup query for relations
     fMapper->AddAlias(OPENLIBRARY_API_AUTHOR_KEY, "author_key");
@@ -323,6 +329,16 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
         AuthorMaker authors(fBaseEnricher, fOverwrite, fDebugMode);
         int32 made = authors.MakeAuthors(resultRef, fAuthorKeys, fAuthorNames);
         printf("%d of %d authors made.\n", (int) made, (int) fAuthorKeys.CountStrings());
+    }
+
+    // the subjects: the plain terms of the catalogue are Topic entities that the book is associated with (the entities of the papers and movies about the same topic are the same)
+    if (sen::plugins::ExtractEntitiesIntoFiles() && !fSubjects.empty()) {
+        const std::vector<std::string> topics = bert::TopicSubjects(fSubjects, fSettings.maxAuthors > 0 ? (size_t) fSettings.maxAuthors : 0);
+        if (!topics.empty()) {
+            sensei::ClassificationMaker classes;
+            const int32 associated = classes.Make(resultRef, topics, std::vector<std::string>());
+            printf("%d topics (%d new) of %d subjects.\n", (int) associated, (int) classes.TopicsMade(), (int) fSubjects.size());
+        }
     }
 
     return bookResult;
@@ -569,6 +585,16 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
         fAuthorKeys.Add(authorValue);
     for (int32 index = 0; resultBook.FindString("author_name", index, &authorValue) == B_OK; index++)
         fAuthorNames.Add(authorValue);
+    // (the search answers with the key of the work, /works/OL45883W)
+    const char* workKey = NULL;
+    if (resultBook.FindString("key", &workKey) == B_OK && workKey != NULL && strncmp(workKey, "/works/OL", 9) == 0) {
+        BString workUrl("https://openlibrary.org");
+        workUrl << workKey;
+        resultBook.AddString("openlibrary_work_url", workUrl.String());
+    }
+    fSubjects.clear();
+    for (int32 index = 0; resultBook.FindString("subject", index, &authorValue) == B_OK; index++)
+        fSubjects.push_back(authorValue);
 
 	if (!fOverwrite) {
 	   // use input attributes as base for result so they get updated and type converted below
@@ -580,6 +606,21 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
     if (result != B_OK) {
         printf("error mapping back result: %s\n", strerror(result));
         return result;
+    }
+    // the addresses that the file has (the Wikidata item that Hashi works with) stay: the one of OpenLibrary is added to them, whatever replaces the other attributes
+    const char* knownAddresses = inputAttrsMsg.GetString(sen::onto::books::attr::kSameAs, "");
+    if (knownAddresses[0] != '\0') {
+        std::vector<std::string> addresses;
+        for (const std::string& part : sen::list::Split(knownAddresses, ',')) {
+            for (const std::string& address : sen::list::Split(part, ';'))
+                addresses.push_back(address);
+        }
+        for (const std::string& address : sen::list::Split(resultMsg->GetString(sen::onto::books::attr::kSameAs, ""), ',')) {
+            if (std::find(addresses.begin(), addresses.end(), address) == addresses.end())
+                addresses.push_back(address);
+        }
+        resultMsg->RemoveName(sen::onto::books::attr::kSameAs);
+        resultMsg->AddString(sen::onto::books::attr::kSameAs, sen::list::Join(addresses, ',').c_str());
     }
     if (fDebugMode) {
         printf("Got attribute result message:\n");

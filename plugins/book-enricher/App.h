@@ -57,6 +57,7 @@ private:
     BString             fWanted;        // the title that the last lookup asked for (for the message when nothing is found)
     BStringList         fAuthorKeys;    // the authors of the book that was found (OpenLibrary keys, and the names in the same order)
     BStringList         fAuthorNames;
+    std::vector<std::string> fSubjects;     // the subjects of the book that was found, as OpenLibrary lists them (the topics are made of these, see BookSubjects.h)
     entry_ref           fEnrichedRef;   // the file that was enriched, as it is called now (it may have been renamed after its title)
     int32               fExitCode;
     bert::Settings      fSettings;          // the settings of SEN that all plugins share; the options of the command line win for one run

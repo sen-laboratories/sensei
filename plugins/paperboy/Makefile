@@ -33,10 +33,10 @@ APP_MIME_SIG = application/x-vnd.sen-plugin.sen-labs.paperboy
 #	means this Makefile will not work correctly if two source files with the
 #	same name (source.c or source.cpp) are included from different directories.
 #	Also note that spaces in folder names do not work well with this Makefile.
-SRCS =  App.cpp PaperSettingsForm.cpp PaperDownloadDialog.cpp Paperboy.cpp PaperAuthors.cpp PaperClasses.cpp PaperCitationItems.cpp PaperInstitutions.cpp PaperHttp.cpp PaperStore.cpp PaperText.cpp PaperWebPicture.cpp PaperWork.cpp \
+SRCS =  App.cpp PaperSettingsForm.cpp PaperDownloadDialog.cpp Paperboy.cpp PaperAuthors.cpp PaperCitationItems.cpp PaperInstitutions.cpp PaperHttp.cpp PaperStore.cpp PaperText.cpp PaperWebPicture.cpp PaperWork.cpp \
 	core/PaperAbstract.cpp core/PaperAffiliations.cpp core/PaperApi.cpp core/PaperDate.cpp core/PaperDoi.cpp core/PaperJson.cpp \
 	core/PaperChoice.cpp core/PaperCitations.cpp core/PaperConfidence.cpp core/PaperIntents.cpp core/PaperName.cpp core/PaperNomenclature.cpp core/PaperPeople.cpp core/PaperReferences.cpp core/PaperSettings.cpp core/PaperSources.cpp core/PaperString.cpp core/PaperTerms.cpp core/PaperTitle.cpp core/PaperWeb.cpp core/PaperSearch.cpp \
-	../../common/ThumbnailUtil.cpp
+	../../common/Classification.cpp ../../common/ThumbnailUtil.cpp
 
 #	Specify the resource definition files to use. Full or relative paths can be
 #	used.

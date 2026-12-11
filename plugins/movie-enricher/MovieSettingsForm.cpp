@@ -43,6 +43,7 @@ const Field kFields[] = {
 	{"language", kText, "Language", "The language of titles, descriptions and biographies that TMDB gives."},
 	{"crew", kBool, "Make people of the director and the crew", "Each is a person with a Contribution to the movie."},
 	{"cast", kBool, "Make people of the cast", "Each actor is a person with a Contribution (role, character, place)."},
+	{"genres", kBool, "Make topics of the genres", "Each genre is a Topic of the current context that the movie is associated with; papers and books about the same subject share it."},
 };
 
 const struct {
@@ -84,6 +85,7 @@ ToMessage(const Settings& s, BMessage* message)
 	message->AddString("language", s.language.c_str());
 	message->AddBool("crew", s.crew);
 	message->AddBool("cast", s.cast);
+	message->AddBool("genres", s.genres);
 }
 
 }	// namespace

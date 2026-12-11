@@ -39,10 +39,10 @@
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
+#include "../../common/Classification.h"
 #include "PaperApi.h"
 #include "PaperAuthors.h"
 #include "PaperChoice.h"
-#include "PaperClasses.h"
 #include "PaperCitationItems.h"
 #include "PaperDoi.h"
 #include "PaperDownloadDialog.h"
@@ -55,6 +55,7 @@
 #include "PaperSources.h"
 #include "PaperStore.h"
 #include "PaperString.h"
+#include "PaperTerms.h"
 #include "PaperText.h"
 #include "PaperTitle.h"
 #include "PaperWebPicture.h"
@@ -1039,8 +1040,10 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	// the topics and keywords are Topic and Label entities that the paper (and the work) is associated with
 	int32 topics = 0, labels = 0;
 	if (fSettings.topics && (!paper.topics.empty() || !paper.keywords.empty()) && sen::plugins::ExtractEntitiesIntoFiles()) {
-		ClassificationMaker classes;
-		classes.Make(*file, paper, hasReference ? &reference : NULL, fSettings.maxAuthors);
+		std::vector<std::string> topicTerms, labelTerms;
+		paperboy::ClassificationTerms(paper, fSettings.maxAuthors > 0 ? (size_t)fSettings.maxAuthors : 0, &topicTerms, &labelTerms);
+		sensei::ClassificationMaker classes;
+		classes.Make(*file, topicTerms, labelTerms, hasReference ? &reference : NULL);
 		topics = classes.TopicsMade();
 		labels = classes.LabelsMade();
 	}

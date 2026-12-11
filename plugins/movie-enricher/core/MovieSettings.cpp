@@ -68,6 +68,8 @@ ParseSettings(const std::string& text, Settings* settings)
 			settings->crew = st::ParseBool(value, settings->crew);
 		} else if (key == "cast") {
 			settings->cast = st::ParseBool(value, settings->cast);
+		} else if (key == "genres") {
+			settings->genres = st::ParseBool(value, settings->genres);
 		}
 	}
 }
@@ -89,7 +91,7 @@ ValidateSetting(const std::string& key, const std::string& value, std::string* r
 		return IsKey(v) ? true : fail("an API key (v3) or the API Read Access Token (v4) of TMDB: letters and digits only, no blanks");
 	if (key == "language")
 		return IsLanguage(v) ? true : fail("a language like en-US or de-DE");
-	if (key == "crew" || key == "cast")
+	if (key == "crew" || key == "cast" || key == "genres")
 		return st::IsBool(v) ? true : fail("yes or no");
 	return fail("no such setting");
 }

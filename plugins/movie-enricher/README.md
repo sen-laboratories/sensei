@@ -33,6 +33,10 @@ birthday, the biography, the links (TMDB, IMDb, Wikidata) and the photo as the t
 the **role** (`SEN:REL:Role`: Director, Writer, Producer, Composer, Cinematographer, Editor, Actor), for an actor the **character** (`schema:characterName`), and the **place** in the
 credits (`schema:position`). A person who did two things has two Contributions (one for each role: when TMDB changes a credit, its place or the character, the Contribution of that role is replaced when the movie is enriched again, not added to). A person that exists (found by the TMDB link, or by the name) is updated and not made twice.
 
+**The topics.** Each genre of TMDB (`Science Fiction`, `Horror`) is a **Topic** entity of the current context that the movie is associated with (`sensei/common/Classification.cpp`, shared with Paperboy
+and BERT). A topic that exists is found again by its name as letters, so `Science Fiction` is the `Science fiction` of a book, and the papers, books and movies about it are one click apart. The attribute
+`schema:genre` keeps the list as before. Setting `genres`, and *Extract entities into: Attributes* makes none.
+
 ## Settings
 
 The Settings window of SEN shows them; they are kept in `~/config/settings/sen/akari.settings` (lines of `key = value`, `#` starts a comment; comments and other lines stay when the window changes a value).
@@ -43,6 +47,7 @@ The Settings window of SEN shows them; they are kept in `~/config/settings/sen/a
 | `language` | `en-US` | the language of titles, descriptions and biographies (`de-DE`, `fr-FR`, ...) |
 | `crew` | yes | make people of the director and the crew (writers, producers, composer, cinematography, editing) |
 | `cast` | yes | make people of the cast |
+| `genres` | yes | make a Topic of each genre (current context) and associate the movie with it; the topics are shared with papers and books |
 
 Asking which movie if several are found, how many actors are made (the first ones of the credits) and where the people go (files or attributes) are not Akari's: they are set once for all plugins in the Settings window of SEN, under **Plugins**.
 

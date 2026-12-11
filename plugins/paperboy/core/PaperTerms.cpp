@@ -94,6 +94,22 @@ CleanTerms(const std::vector<std::string>& terms, size_t limit)
 }
 
 
+void
+ClassificationTerms(const Paper& paper, size_t limit, std::vector<std::string>* topics, std::vector<std::string>* labels)
+{
+	*topics = CleanTerms(paper.topics, limit);
+	*labels = CleanTerms(paper.keywords, limit);
+	labels->erase(std::remove_if(labels->begin(), labels->end(), [&](const std::string& label) {
+		const std::string key = Lowered(label);
+		for (const std::string& topic : *topics) {
+			if (Lowered(topic) == key)
+				return true;
+		}
+		return false;
+	}), labels->end());
+}
+
+
 std::vector<std::string>
 SubjectTerms(const Paper& paper)
 {

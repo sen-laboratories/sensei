@@ -169,9 +169,13 @@ static void
 TestSettings()
 {
 	movie::Settings s;
-	CHECK(s.apiKey.empty() && s.language == "en-US" && s.choose && s.crew && s.cast && s.maxCast == 10);
+	CHECK(s.apiKey.empty() && s.language == "en-US" && s.choose && s.crew && s.cast && s.genres && s.maxCast == 10);
 	movie::ParseSettings("# movies\napi_key = 0123abcd   # my key\nlanguage = de-DE\ncast = off\n", &s);
 	CHECK(s.apiKey == "0123abcd" && s.language == "de-DE" && !s.cast && s.crew);
+	movie::ParseSettings("genres = no\n", &s);
+	CHECK(!s.genres);
+	movie::ParseSettings("genres = yes\n", &s);
+	CHECK(s.genres);
 	// (choose and the most actors are the settings of SEN that all plugins share, not of the file: the application sets them)
 	movie::ParseSettings("choose = no\nmax_cast = 25\n", &s);
 	CHECK(s.choose && s.maxCast == 10);

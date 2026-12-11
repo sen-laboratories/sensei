@@ -696,6 +696,20 @@ TestTerms()
 	}
 	CHECK(CleanTerms({"a", "b"}, 0).empty());
 
+	// the classification: a keyword that is a topic, too, is the topic only; the limit counts per list
+	{
+		Paper classified;
+		classified.topics = {"Deep Learning", "Graphs", "Third"};
+		classified.keywords = {"deep  learning", "Kernels", "graphs", "More"};
+		std::vector<std::string> topics, labels;
+		ClassificationTerms(classified, 2, &topics, &labels);
+		CHECK(topics.size() == 2);
+		// (the limit is applied first: of "deep learning" and "Kernels", the first is the topic)
+		CHECK(labels.size() == 1);
+		if (labels.size() == 1)
+			CHECK_EQ(labels[0], "Kernels");
+	}
+
 	// the subject: topics first, a keyword that is a topic is once
 	Paper paper;
 	paper.topics = {"Machine Learning", "Computation and Language"};

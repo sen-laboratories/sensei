@@ -24,6 +24,12 @@ std::string ArxivCategoryName(const std::string& code);
 /** @brief The terms of a list as they are shown: no blanks at the ends or in a row, none twice (as letters: `Deep Learning` is `deep learning`), at most @p limit; empty ones go. */
 std::vector<std::string> CleanTerms(const std::vector<std::string>& terms, size_t limit);
 
+/**
+ * @brief The terms that become classification entities: the topics and the keywords of a paper, each cleaned (see CleanTerms) and at most @p limit of each. A keyword that is a topic, too, is only
+ * the topic: the more specific entity wins.
+ */
+void ClassificationTerms(const Paper& paper, size_t limit, std::vector<std::string>* topics, std::vector<std::string>* labels);
+
 /** @brief The topics and keywords of a paper together, the topics first, none twice: what `dc:subject` holds. */
 std::vector<std::string> SubjectTerms(const Paper& paper);
 

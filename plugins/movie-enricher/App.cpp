@@ -30,6 +30,7 @@
 #include "../../common/Notice.h"
 #include "MovieName.h"
 #include "MoviePeople.h"
+#include "../../common/Classification.h"
 #include "MovieWriter.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.movie-enricher";
@@ -501,6 +502,14 @@ App::Enrich(BMessage* message, BMessage* reply)
 		movie::PeopleResult people = movie::MakePeople(ref, credits, &source, fOverwrite, fDebug);
 		printf("%d people (%d new), %d contributions, %d skipped.\n", people.people, people.made, people.contributions, people.skipped);
 		summary << " - " << people.people << " people";
+	}
+
+	// the genres: Topic entities (the topics of the papers and books about the same subject are the same), the movie is associated with each
+	if (fSettings.genres && !details.genres.empty() && sen::plugins::ExtractEntitiesIntoFiles()) {
+		sensei::ClassificationMaker classes;
+		const std::vector<std::string> genres(details.genres.begin(), details.genres.begin() + std::min<size_t>(details.genres.size(), fSettings.maxCast > 0 ? (size_t)fSettings.maxCast : 0));
+		const int32 associated = classes.Make(ref, genres, std::vector<std::string>());
+		printf("%d genre topics (%d new).\n", (int)associated, (int)classes.TopicsMade());
 	}
 	if (!fAuto)
 		sensei::Notify("SEN Akari", "Movie enriched (TMDB)", summary.String(), true, &ref);
