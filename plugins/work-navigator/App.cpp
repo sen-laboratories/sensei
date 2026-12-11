@@ -15,8 +15,10 @@
 
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
+#include <sen/SenAttributes.h>
 #include <sen/SenMessages.h>
 #include <sen/SenOntoCore.h>
+#include <sen/SenOntoCreativeWork.h>
 #include <sen/Sensei.h>
 
 #include "WorkResolver.h"
@@ -85,12 +87,14 @@ App::ArgvReceived(int32 argc, char** argv)
 	}
 	hashi::Resolver resolver(true);
 	BMessage reply(sensei::cmd::kResult);
-	const status_t result = resolver.Resolve(file, sen::onto::core::mime::kAdaptation, &reply);
+	const status_t result = resolver.Resolve(file, sen::onto::creative_work::mime::kAdaptation, &reply);
 	BMessage item;
 	for (int32 index = 0; reply.FindMessage(sensei::key::kTargets, index, &item) == B_OK; index++) {
 		entry_ref target;
 		const bool local = item.FindRef(sen::key::kTargetRef, &target) == B_OK;
-		printf("  %-50s %s\n", item.GetString(sensei::key::kName, ""), local ? target.name : "(pending)");
+		const char* type = item.GetString(sen::conf::kMaterialiseAs, "");
+		printf("  %-50s %-14s %-16s %s\n", item.GetString(sensei::key::kName, ""), local ? target.name : "(pending)", strrchr(type, '.') != NULL ? strrchr(type, '.') + 1 : "",
+			item.GetString(sen::attr::kRelationKind, ""));
 	}
 	if (result != B_OK)
 		fExitCode = 1;

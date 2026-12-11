@@ -16,8 +16,11 @@
  */
 namespace work {
 
-/** the kind of a work as SEN has it: a movie, or a book (a novel, a play, a short story, a comic: written work) */
-enum class Kind { Unknown, Movie, Book };
+/**
+ * the kind of a work as SEN has it: a movie, a book (a novel, a short story, a comic: written work), or one of the media of the ontology creative_work (a play, a radio play, a
+ * composition, a video game)
+ */
+enum class Kind { Unknown, Movie, Book, Play, RadioPlay, MusicComposition, VideoGame };
 
 /** what a file says it is elsewhere (its sameAs addresses), as the ids of the sources that Wikidata links */
 struct Ids {
@@ -96,7 +99,7 @@ Kind KindOfClass(const std::string& classId);
  */
 Kind KindOf(const std::vector<std::string>& classes, const std::function<std::vector<std::string>(const std::string&)>& parents, int depth = 4);
 
-/** The entity type that stands for a kind (`entity/x-vnd.sen-labs.entity.movie`, `...book`); empty for Unknown. */
+/** The entity type that stands for a kind (`entity/x-vnd.sen-labs.entity.movie`, `...book`, `...play`); empty for Unknown. */
 const char* EntityTypeOf(Kind kind);
 
 }	// namespace work

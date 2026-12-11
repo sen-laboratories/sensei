@@ -163,13 +163,29 @@ const std::set<std::string> kBookClasses = {
 	"Q47461344",	// written work
 	"Q571",			// book
 	"Q8261",		// novel
-	"Q25379",		// play
 	"Q49084",		// short story
 	"Q1004",		// comics
 	"Q1760610",		// comic book
 	"Q725377",		// graphic novel
 	"Q5185279",		// poem
 	"Q35760",		// essay
+};
+
+const std::set<std::string> kPlayClasses = {
+	"Q25379",		// play
+};
+
+const std::set<std::string> kRadioPlayClasses = {
+	"Q2635894",		// radio drama
+};
+
+const std::set<std::string> kMusicClasses = {
+	"Q207628",		// composed musical work
+	"Q1344",		// opera
+};
+
+const std::set<std::string> kGameClasses = {
+	"Q7889",		// video game
 };
 
 }	// namespace
@@ -347,6 +363,11 @@ ParseEntity(const std::string& json, const std::string& id, const std::string& l
 	if (item.contains("claims") && item["claims"].is_object()) {
 		const auto& claims = item["claims"];
 		result.classes = ItemsOf(claims, "P31");
+		// (the form of the work, P7937: a play that Wikidata calls a literary work by its class says "play" here)
+		for (const std::string& form : ItemsOf(claims, "P7937")) {
+			if (std::find(result.classes.begin(), result.classes.end(), form) == result.classes.end())
+				result.classes.push_back(form);
+		}
 		result.basedOn = ItemsOf(claims, "P144");
 		result.derivatives = ItemsOf(claims, "P4969");
 		result.openLibraryWork = TextOf(claims, "P648");
@@ -366,6 +387,14 @@ KindOfClass(const std::string& classId)
 		return Kind::Movie;
 	if (kBookClasses.count(classId) > 0)
 		return Kind::Book;
+	if (kPlayClasses.count(classId) > 0)
+		return Kind::Play;
+	if (kRadioPlayClasses.count(classId) > 0)
+		return Kind::RadioPlay;
+	if (kMusicClasses.count(classId) > 0)
+		return Kind::MusicComposition;
+	if (kGameClasses.count(classId) > 0)
+		return Kind::VideoGame;
 	return Kind::Unknown;
 }
 
@@ -373,11 +402,20 @@ KindOfClass(const std::string& classId)
 Kind
 KindOf(const std::vector<std::string>& classes, const std::function<std::vector<std::string>(const std::string&)>& parents, int depth)
 {
+	// (the first class that is a kind of its own; "literary work" and "written work" only say a book when no class says more: a play is a literary work as well)
+	Kind generic = Kind::Unknown;
 	for (const std::string& each : classes) {
 		const Kind kind = KindOfClass(each);
-		if (kind != Kind::Unknown)
-			return kind;
+		if (kind == Kind::Unknown)
+			continue;
+		if (each == "Q7725634" || each == "Q47461344") {
+			generic = kind;
+			continue;
+		}
+		return kind;
 	}
+	if (generic != Kind::Unknown)
+		return generic;
 	if (depth <= 0 || !parents)
 		return Kind::Unknown;
 	// (the superclasses of all classes, one level further; a class that was seen is not followed twice)
@@ -401,6 +439,14 @@ EntityTypeOf(Kind kind)
 			return "entity/x-vnd.sen-labs.entity.movie";
 		case Kind::Book:
 			return "entity/x-vnd.sen-labs.entity.book";
+		case Kind::Play:
+			return "entity/x-vnd.sen-labs.entity.play";
+		case Kind::RadioPlay:
+			return "entity/x-vnd.sen-labs.entity.radio-play";
+		case Kind::MusicComposition:
+			return "entity/x-vnd.sen-labs.entity.music-composition";
+		case Kind::VideoGame:
+			return "entity/x-vnd.sen-labs.entity.video-game";
 		default:
 			return "";
 	}

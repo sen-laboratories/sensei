@@ -26,6 +26,7 @@
 #include <sen/SenList.h>
 #include <sen/SenOntoBooks.h>
 #include <sen/SenOntoCore.h>
+#include <sen/SenOntoCreativeWork.h>
 #include <sen/SenOntoMovies.h>
 #include <sen/Sensei.h>
 #include <sen/SenSocketHttp.h>
@@ -64,7 +65,54 @@ KindOfEntityType(const char* type)
 		return work::Kind::Movie;
 	if (strcmp(type, sen::onto::books::mime::kBook) == 0)
 		return work::Kind::Book;
+	for (work::Kind kind : {work::Kind::Play, work::Kind::RadioPlay, work::Kind::MusicComposition, work::Kind::VideoGame}) {
+		if (strcmp(type, work::EntityTypeOf(kind)) == 0)
+			return kind;
+	}
 	return work::Kind::Unknown;
+}
+
+/** whether the ontology of the type is installed (the types of creative_work are optional) */
+bool
+TypeIsInstalled(const char* type)
+{
+	BMimeType mime(type);
+	return mime.InitCheck() == B_OK && mime.IsInstalled();
+}
+
+/** a work that is a written work for the one who has no ontology for plays: a play is a book then; the other kinds without their ontology are none of the media that are here */
+work::Kind
+AvailableKind(work::Kind kind)
+{
+	if (kind == work::Kind::Movie || kind == work::Kind::Book || kind == work::Kind::Unknown)
+		return kind;
+	if (TypeIsInstalled(work::EntityTypeOf(kind)))
+		return kind;
+	return kind == work::Kind::Play ? work::Kind::Book : work::Kind::Unknown;
+}
+
+/**
+ * The kind of an Adaptation, where the two works say it (the property Kind says what the adapting work is of the original): a movie made from a movie is a remake, one made from a written
+ * work, a play or a game a film adaptation; a stage production a stage adaptation; a novel made from a movie or a game a novelization; a radio play, a radio play; a game, a game adaptation.
+ * Empty where nothing is certain (a novel from a novel, music): the user says it.
+ */
+const char*
+AdaptationKindOf(work::Kind source, work::Kind target)
+{
+	switch (source) {
+		case work::Kind::Movie:
+			return target == work::Kind::Movie ? "remake" : "film_adaptation";
+		case work::Kind::Play:
+			return target == work::Kind::Play ? "" : "stage_adaptation";
+		case work::Kind::RadioPlay:
+			return target == work::Kind::RadioPlay ? "" : "radio_play";
+		case work::Kind::VideoGame:
+			return target == work::Kind::VideoGame ? "" : "game_adaptation";
+		case work::Kind::Book:
+			return target == work::Kind::Movie || target == work::Kind::VideoGame ? "novelization" : "";
+		default:
+			return "";
+	}
 }
 
 /** the type of a file for SEN: its semantic type if it has one, else its type for Haiku */
@@ -181,7 +229,7 @@ Resolver::_ParentsOf(const std::string& classId)
 work::Kind
 Resolver::_KindOf(const work::Work& work)
 {
-	return work::KindOf(work.classes, [this](const std::string& classId) { return _ParentsOf(classId); });
+	return AvailableKind(work::KindOf(work.classes, [this](const std::string& classId) { return _ParentsOf(classId); }));
 }
 
 
@@ -243,7 +291,7 @@ Resolver::_FindLocal(work::Kind kind, const work::Work& work, entry_ref* found)
 status_t
 Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* reply)
 {
-	if (strcmp(relationType, sen::onto::core::mime::kAdaptation) != 0)
+	if (strcmp(relationType, sen::onto::creative_work::mime::kAdaptation) != 0)
 		return B_OK;
 
 	// the file says where else it is known (a movie: Wikidata, TMDB, IMDb; a book: OpenLibrary); a file that says nothing is not guessed from its title
@@ -269,7 +317,7 @@ Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 			continue;
 		const work::Kind kind = _KindOf(target);
 		if (kind == work::Kind::Unknown) {
-			skipped++;		// (a person, an event, a game: not a work of the media of SEN)
+			skipped++;		// (a person, an event: not a work of the media of SEN, or of an ontology that is not installed)
 			if (fDebug)
 				printf("%s (%s): neither a movie nor a written work, left out\n", target.label.c_str(), target.id.c_str());
 			continue;
@@ -292,9 +340,9 @@ Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 		}
 		item.AddString(sen::onto::core::attr::kRelProvenance, work::AddressOf(source.id).c_str());
 		// the kind, where the two works say it: a movie made from a written work is a film adaptation, a movie made from a movie a remake (the others are left to the user)
-		const work::Kind sourceKind = _KindOf(source);
-		if (sourceKind == work::Kind::Movie)
-			item.AddString(sen::attr::kRelationKind, kind == work::Kind::Movie ? "remake" : "film_adaptation");
+		const char* adaptation = AdaptationKindOf(_KindOf(source), kind);
+		if (adaptation[0] != '\0')
+			item.AddString(sen::attr::kRelationKind, adaptation);
 		reply->AddMessage(sensei::key::kTargets, &item);
 		found++;
 	}

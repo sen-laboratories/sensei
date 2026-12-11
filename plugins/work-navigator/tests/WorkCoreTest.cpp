@@ -89,6 +89,10 @@ main()
 	// the kind of a work: by its class, else by the superclasses
 	CHECK(KindOf(movie.classes, nullptr) == Kind::Movie && KindOf(novel.classes, nullptr) == Kind::Book);
 	CHECK(KindOf({"Q5"}, nullptr) == Kind::Unknown && KindOf({}, nullptr) == Kind::Unknown);
+	// (a play, a radio drama, a composition, an opera and a game are kinds of their own: they are no books)
+	CHECK(KindOf({"Q25379"}, nullptr) == Kind::Play && KindOf({"Q2635894"}, nullptr) == Kind::RadioPlay && KindOf({"Q1344"}, nullptr) == Kind::MusicComposition
+		&& KindOf({"Q207628"}, nullptr) == Kind::MusicComposition && KindOf({"Q7889"}, nullptr) == Kind::VideoGame && KindOf({"Q8261"}, nullptr) == Kind::Book);
+	CHECK(KindOf({"Q7725634", "Q25379"}, nullptr) == Kind::Play && KindOf({"Q7725634"}, nullptr) == Kind::Book);		// (a play is also a literary work)
 	const std::map<std::string, std::vector<std::string>> supers = {{"Q1", {"Q2", "Q3"}}, {"Q3", {"Q4"}}, {"Q4", {"Q25379"}}, {"Q9", {"Q9"}}};
 	int asked = 0;
 	const auto parents = [&](const std::string& id) {
@@ -96,10 +100,11 @@ main()
 		const auto found = supers.find(id);
 		return found == supers.end() ? std::vector<std::string>() : found->second;
 	};
-	CHECK(KindOf({"Q1"}, parents) == Kind::Book);			// (play, three levels up)
+	CHECK(KindOf({"Q1"}, parents) == Kind::Play);			// (play, three levels up)
 	CHECK(KindOf({"Q1"}, parents, 2) == Kind::Unknown);		// (too far)
 	CHECK(KindOf({"Q9"}, parents) == Kind::Unknown && asked < 20);	// (a class that is its own superclass ends)
 	CHECK(std::string(EntityTypeOf(Kind::Movie)) == "entity/x-vnd.sen-labs.entity.movie" && std::string(EntityTypeOf(Kind::Book)) == "entity/x-vnd.sen-labs.entity.book" && *EntityTypeOf(Kind::Unknown) == '\0');
+	CHECK(std::string(EntityTypeOf(Kind::Play)) == "entity/x-vnd.sen-labs.entity.play" && std::string(EntityTypeOf(Kind::VideoGame)) == "entity/x-vnd.sen-labs.entity.video-game");
 
 	// the superclasses of classes, as wbgetentities answers
 	CHECK(ClassesUrl({"Q1", "Q3", "bad"}) == "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims&ids=Q1%7CQ3");
