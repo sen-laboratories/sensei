@@ -181,6 +181,8 @@ const std::set<std::string> kRadioPlayClasses = {
 
 const std::set<std::string> kMusicClasses = {
 	"Q207628",		// composed musical work
+	"Q2188189",		// musical work
+	"Q105543609",	// musical work/composition
 	"Q1344",		// opera
 };
 
@@ -402,20 +404,30 @@ KindOfClass(const std::string& classId)
 Kind
 KindOf(const std::vector<std::string>& classes, const std::function<std::vector<std::string>(const std::string&)>& parents, int depth)
 {
-	// (the first class that is a kind of its own; "literary work" and "written work" only say a book when no class says more: a play is a literary work as well)
-	Kind generic = Kind::Unknown;
+	// (the kind that the classes say: "literary work" and "written work" only say a book when no class says more, and a work that is a play and a radio drama is a radio play:
+	// the more specific medium wins)
+	Kind best = Kind::Unknown;
+	int bestRank = -1;
 	for (const std::string& each : classes) {
 		const Kind kind = KindOfClass(each);
 		if (kind == Kind::Unknown)
 			continue;
-		if (each == "Q7725634" || each == "Q47461344") {
-			generic = kind;
-			continue;
+		int rank = 0;
+		switch (kind) {
+			case Kind::RadioPlay: rank = 5; break;
+			case Kind::VideoGame: rank = 5; break;
+			case Kind::MusicComposition: rank = 5; break;
+			case Kind::Movie: rank = 4; break;
+			case Kind::Play: rank = 3; break;
+			default: rank = (each == "Q7725634" || each == "Q47461344") ? 1 : 2; break;		// (a book; the generic classes last)
 		}
-		return kind;
+		if (rank > bestRank) {
+			best = kind;
+			bestRank = rank;
+		}
 	}
-	if (generic != Kind::Unknown)
-		return generic;
+	if (best != Kind::Unknown)
+		return best;
 	if (depth <= 0 || !parents)
 		return Kind::Unknown;
 	// (the superclasses of all classes, one level further; a class that was seen is not followed twice)

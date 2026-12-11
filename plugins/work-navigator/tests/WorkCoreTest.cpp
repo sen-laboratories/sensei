@@ -93,6 +93,8 @@ main()
 	CHECK(KindOf({"Q25379"}, nullptr) == Kind::Play && KindOf({"Q2635894"}, nullptr) == Kind::RadioPlay && KindOf({"Q1344"}, nullptr) == Kind::MusicComposition
 		&& KindOf({"Q207628"}, nullptr) == Kind::MusicComposition && KindOf({"Q7889"}, nullptr) == Kind::VideoGame && KindOf({"Q8261"}, nullptr) == Kind::Book);
 	CHECK(KindOf({"Q7725634", "Q25379"}, nullptr) == Kind::Play && KindOf({"Q7725634"}, nullptr) == Kind::Book);		// (a play is also a literary work)
+	CHECK(KindOf({"Q7725634", "Q25379", "Q2635894"}, nullptr) == Kind::RadioPlay);		// (a radio drama that is also a play: the radio play)
+	CHECK(KindOf({"Q105543609"}, nullptr) == Kind::MusicComposition && KindOf({"Q8261", "Q25379"}, nullptr) == Kind::Play);
 	const std::map<std::string, std::vector<std::string>> supers = {{"Q1", {"Q2", "Q3"}}, {"Q3", {"Q4"}}, {"Q4", {"Q25379"}}, {"Q9", {"Q9"}}};
 	int asked = 0;
 	const auto parents = [&](const std::string& id) {
