@@ -291,6 +291,10 @@ Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 			item.AddString(kSameAs, sen::list::Join(work::AddressesOf(target.ToIds()), separator).c_str());
 		}
 		item.AddString(sen::onto::core::attr::kRelProvenance, work::AddressOf(source.id).c_str());
+		// the kind, where the two works say it: a movie made from a written work is a film adaptation, a movie made from a movie a remake (the others are left to the user)
+		const work::Kind sourceKind = _KindOf(source);
+		if (sourceKind == work::Kind::Movie)
+			item.AddString(sen::attr::kRelationKind, kind == work::Kind::Movie ? "remake" : "film_adaptation");
 		reply->AddMessage(sensei::key::kTargets, &item);
 		found++;
 	}
