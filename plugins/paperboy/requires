@@ -1,5 +1,6 @@
 lib:libmupdf1.28 >= 1.28
 lib:libplutobook >= 0.21
+lib:libcurl >= 4
 lib:libspdlog
 lib:libfmt
 sen_ontology_core
