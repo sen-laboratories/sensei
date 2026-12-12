@@ -59,6 +59,7 @@ const Field kFields[] = {
 	{"rename_pattern", kText, "Name pattern", "Tokens: {year} {first_author} {title} {doi}, for example {year}_{first_author}_{title}."},
 	{"rename_underscores", kBool, "Underscores instead of blanks in the new name", ""},
 	{"thumbnail", kBool, "A preview as the thumbnail", "The title page of a paper, or the web page of a web publication. A thumbnail that the file has stays."},
+	{"thumbnail_size", kText, "Size of the thumbnail", "The longer side of the picture. Sheets that show behind the title page say how long the document is. A thumbnail that is there is made again with Replace what the file already has."},
 	// Entries made for a paper
 	{"reference", kBool, "Make the Reference of a paper", "The work that the file is a publication of (an entity in the Library); the institutions of the paper are related to it."},
 	{"authors", kText, "Authors become people", "The authors of an enriched paper are made files next to it, with the Authorship relation."},
@@ -161,6 +162,7 @@ ToMessage(const Settings& s, BMessage* message)
 	message->AddBool("intents", s.intents);
 	message->AddBool("title_match", s.titleMatch);
 	message->AddBool("thumbnail", s.thumbnail);
+	message->AddString("thumbnail_size", s.thumbnailSize.c_str());
 	message->AddInt32("max_pages", s.maxPages);
 	message->AddBool("local_only", s.localOnly);
 	// (the buttons are no settings, they are never stored)
@@ -219,6 +221,14 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 			attributes.AddString(form::kAttrChoiceLabels, "Ask first");
 			attributes.AddString(form::kAttrChoiceLabels, "Download automatically");
 			attributes.AddString(form::kAttrChoiceLabels, "Never, only keep the link");
+		} else if (key == "thumbnail_size") {
+			attributes.AddString(form::kAttrKind, form::kKindChoice);
+			attributes.AddString(form::kAttrChoices, "small");
+			attributes.AddString(form::kAttrChoices, "medium");
+			attributes.AddString(form::kAttrChoices, "large");
+			attributes.AddString(form::kAttrChoiceLabels, "Small (320 px)");
+			attributes.AddString(form::kAttrChoiceLabels, "Medium (640 px)");
+			attributes.AddString(form::kAttrChoiceLabels, "Large (800 px)");
 		} else if (key == "authors") {
 			attributes.AddString(form::kAttrKind, form::kKindChoice);
 			attributes.AddString(form::kAttrChoices, "all");

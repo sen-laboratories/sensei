@@ -5,8 +5,12 @@
 
 #include "PaperText.h"
 
+#include "PaperSettings.h"
+
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 #include <spdlog/spdlog.h>
 
@@ -27,6 +31,8 @@ constexpr int kMinHeadlineChars = 10;
 constexpr int kMaxHeadlineLines = 4;
 constexpr float kHeadlineTolerance = 0.92f;
 constexpr float kMaxSaneFontSize = 80.0f;
+/** a headline is bigger than the text of the page: where all text has one size, nothing is a headline (the first lines of such a page are text, not a title) */
+constexpr float kHeadlineOverBody = 1.12f;
 
 int
 LineLength(const fz_stext_line* line)
@@ -114,6 +120,26 @@ ReadPage(fz_context* ctx, fz_document* doc, int number, fz_buffer* text, fz_buff
 						biggest = line->first_char->size;
 				}
 			}
+			// (the size that most of the characters of the page have is the size of its text)
+			std::map<int, int> characters;
+			for (fz_stext_block* block = structured->first_block; block != NULL; block = block->next) {
+				if (block->type != FZ_STEXT_BLOCK_TEXT)
+					continue;
+				for (fz_stext_line* line = block->u.t.first_line; line != NULL; line = line->next) {
+					if (line->first_char != NULL && line->first_char->size < kMaxSaneFontSize)
+						characters[static_cast<int>(line->first_char->size * 2 + 0.5f)] += LineLength(line);
+				}
+			}
+			float body = 0;
+			int most = 0;
+			for (const auto& entry : characters) {
+				if (entry.second > most) {
+					most = entry.second;
+					body = entry.first / 2.0f;
+				}
+			}
+			if (body > 0 && biggest < body * kHeadlineOverBody)
+				biggest = 0;
 			int lines = 0;
 			for (fz_stext_block* block = structured->first_block; block != NULL && biggest > 0; block = block->next) {
 				if (block->type != FZ_STEXT_BLOCK_TEXT)
@@ -247,6 +273,47 @@ ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts)
 }
 
 
+namespace {
+
+/**
+ * The title page with the sheets of the document under it, as a stack that is stapled at the top left: the page is repeated @p layers times behind itself, each copy shifted
+ * @p step pixels to the left and up, with a thin grey edge so that the sheets can be told apart. The result has a transparent background and is @p layers * @p step larger
+ * than the page in both directions. @p page is RGB without alpha.
+ */
+fz_pixmap*
+StapledStack(fz_context* ctx, fz_pixmap* page, int layers, int step)
+{
+	const int shift = layers * step;
+	fz_pixmap* stack = fz_new_pixmap(ctx, fz_device_rgb(ctx), page->w + shift, page->h + shift, NULL, 1);
+	fz_try(ctx) {
+		fz_clear_pixmap(ctx, stack);
+		for (int k = layers; k >= 0; k--) {
+			// (k = layers is the sheet at the far top left, 0 the title page at the bottom right)
+			const int x0 = (layers - k) * step;
+			const int y0 = (layers - k) * step;
+			for (int y = 0; y < page->h; y++) {
+				unsigned char* to = stack->samples + (size_t)(y0 + y) * stack->stride + (size_t)x0 * 4;
+				const unsigned char* from = page->samples + (size_t)y * page->stride;
+				for (int x = 0; x < page->w; x++, to += 4, from += page->n) {
+					const bool edge = x == 0 || y == 0 || x == page->w - 1 || y == page->h - 1;
+					to[0] = edge ? 0x8a : from[0];
+					to[1] = edge ? 0x8a : from[1];
+					to[2] = edge ? 0x8a : from[2];
+					to[3] = 0xff;
+				}
+			}
+		}
+	}
+	fz_catch(ctx) {
+		fz_drop_pixmap(ctx, stack);
+		fz_rethrow(ctx);
+	}
+	return stack;
+}
+
+}	// namespace
+
+
 status_t
 RenderTitlePage(const std::string& path, int maxSide, std::string* png)
 {
@@ -277,10 +344,24 @@ RenderTitlePage(const std::string& path, int maxSide, std::string* png)
 				const fz_rect bounds = fz_bound_page(ctx, page);
 				const float longer = fz_max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
 				if (longer > 0) {
-					const float scale = maxSide / longer;
+					// (the sheets under the page make the picture larger: the page is drawn smaller by as much, so that it stays within maxSide)
+					const int layers = paperboy::StapleLayers(fz_count_pages(ctx, doc));
+					const int step = layers > 0 ? std::max(2, maxSide / 120) : 0;
+					const float scale = (maxSide - layers * step) / longer;
 					fz_pixmap* pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
-					fz_try(ctx)
-						buffer = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
+					fz_try(ctx) {
+						if (layers > 0) {
+							fz_pixmap* stack = StapledStack(ctx, pixmap, layers, step);
+							fz_try(ctx)
+								buffer = fz_new_buffer_from_pixmap_as_png(ctx, stack, fz_default_color_params);
+							fz_always(ctx)
+								fz_drop_pixmap(ctx, stack);
+							fz_catch(ctx)
+								fz_rethrow(ctx);
+						} else {
+							buffer = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
+						}
+					}
 					fz_always(ctx)
 						fz_drop_pixmap(ctx, pixmap);
 					fz_catch(ctx)

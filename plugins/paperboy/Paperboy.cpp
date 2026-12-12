@@ -723,14 +723,15 @@ Paperboy::_WriteThumbnail(const entry_ref& file, bool replace)
 	attr_info info;
 	if (node.InitCheck() != B_OK || (!replace && node.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) == B_OK && info.size > 0))
 		return false;
-	// 800 pixels on the longer side: the file manager scales it down for its icons, and the picture that a click in Shoji enlarges can still be read, without making the file much larger
+	// 800 pixels on the longer side by default: the file manager scales it down for its icons, and the picture that a click in Shoji enlarges can still be read, without making the file much larger
+	const int side = ThumbnailSide(fSettings.thumbnailSize);
 	BPath path(&file);
 	std::string png;
 	const std::string address = work::BookmarkAddress(file);
 	if (!address.empty()) {
-		if (fSettings.localOnly || RenderWebPage(address, 800, &png) != B_OK)
+		if (fSettings.localOnly || RenderWebPage(address, side, &png) != B_OK)
 			return false;
-	} else if (RenderTitlePage(path.Path(), 800, &png) != B_OK || png.empty())
+	} else if (RenderTitlePage(path.Path(), side, &png) != B_OK || png.empty())
 		return false;
 	const status_t status = WriteThumbnail(&file, png);
 	if (status != B_OK)
@@ -1019,6 +1020,7 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		hasReference = made == B_OK;
 		if (hasReference) {
 			_ShareThumbnail(*file, reference, overwrite);
+			work::ForgetRelations(reference);
 			const status_t related = work::RelatePublication(*file, reference, work::VersionStageOf(paper));
 			if (related != B_OK && related != B_NOT_INITIALIZED)
 				spdlog::warn("could not relate {} to its Reference: {}", file->name, strerror(related));

@@ -34,7 +34,9 @@ struct DocumentFacts {
 status_t ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts);
 
 /**
- * @brief The first page of a document as a PNG (white background), scaled so that its longer side is @p maxSide pixels: the thumbnail of a paper.
+ * @brief The first page of a document as a PNG (white background), scaled so that its longer side is @p maxSide pixels: the thumbnail of a paper. A document of several pages is
+ * shown as a stapled stack: the page is repeated behind itself, each sheet shifted to the left and up (StapleLayers() of them, on a transparent background), so that the picture
+ * is not larger than @p maxSide in the end.
  * @return B_OK, B_NOT_ALLOWED for a document that needs a password, B_BAD_DATA for one that cannot be read or has no page
  */
 status_t RenderTitlePage(const std::string& path, int maxSide, std::string* png);

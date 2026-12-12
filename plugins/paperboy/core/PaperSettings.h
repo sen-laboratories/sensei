@@ -74,6 +74,8 @@ struct Settings {
 	bool titleMatch = true;
 	/** the title page of the document becomes its thumbnail (`Media:Thumbnail`), which the file manager shows in its icon views; a thumbnail that is already there stays */
 	bool thumbnail = true;
+	/** the size of that thumbnail: small, medium or large (see ThumbnailSide()); large is what it always was */
+	std::string thumbnailSize = "large";
 	/** the topics of the classification that a paper has (OpenAlex topics, arXiv categories) and its keywords become Topic and Label entities, and the paper (and its Reference) is associated with them; the most of each is `maxAuthors` */
 	bool topics = true;
 	/** the pages (of the beginning) that are searched for a DOI */
@@ -81,6 +83,15 @@ struct Settings {
 	/** extraction: report only the citations whose paper is on this computer */
 	bool localOnly = false;
 };
+
+/** @brief The longer side in pixels of a thumbnail of the size `small` (320), `medium` (640) or `large` (800; also for anything else). */
+int ThumbnailSide(const std::string& size);
+
+/**
+ * @brief How many sheets show under the title page in the thumbnail of a document of @p pages pages (0 to 4): a sign for the thickness, not the count (1 page: none, 2 to 6: one,
+ * to 20: two, to 60: three, more: four).
+ */
+int StapleLayers(int pages);
 
 /** @brief Reads `key = value` lines into the settings; unknown keys and bad values are ignored (the defaults stay). */
 void ParseSettings(const std::string& text, Settings* settings);

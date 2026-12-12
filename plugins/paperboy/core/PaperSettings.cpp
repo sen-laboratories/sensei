@@ -102,6 +102,10 @@ ValidateSetting(const std::string& key, const std::string& value, std::string* r
 		const std::string mode = Lower(v);
 		return mode == "all" || mode == "orcid" || mode == "no" ? true : fail("one of all, orcid and no");
 	}
+	if (key == "thumbnail_size") {
+		const std::string size = Lower(v);
+		return size == "small" || size == "medium" || size == "large" ? true : fail("one of small, medium and large");
+	}
 	if (key == "max_pages")
 		return number(1, 20) ? true : fail("a number from 1 to 20");
 	if (key == "unpaywall" || key == "rename" || key == "rename_underscores" || key == "overwrite" || key == "title_search"
@@ -116,6 +120,26 @@ std::string
 UpdateSettingsText(const std::string& text, const std::vector<std::pair<std::string, std::string>>& changes)
 {
 	return sensei::settingstext::Update(text, changes);
+}
+
+
+int
+ThumbnailSide(const std::string& size)
+{
+	return size == "small" ? 320 : (size == "medium" ? 640 : 800);
+}
+
+
+int
+StapleLayers(int pages)
+{
+	if (pages <= 1)
+		return 0;
+	if (pages <= 6)
+		return 1;
+	if (pages <= 20)
+		return 2;
+	return pages <= 60 ? 3 : 4;
 }
 
 
@@ -149,6 +173,10 @@ ParseSettings(const std::string& text, Settings* settings)
 			settings->intents = ParseBool(value, settings->intents);
 		} else if (key == "thumbnail") {
 			settings->thumbnail = ParseBool(value, settings->thumbnail);
+		} else if (key == "thumbnail_size") {
+			const std::string size = Lower(value);
+			if (size == "small" || size == "medium" || size == "large")
+				settings->thumbnailSize = size;
 		} else if (key == "rename") {
 			settings->rename = ParseBool(value, settings->rename);
 		} else if (key == "api_key") {

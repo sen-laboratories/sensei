@@ -28,6 +28,8 @@
 #include <sen/Sen.h>
 #include <sen/SenLibrary.h>
 #include <sen/SenMessages.h>
+#include <sen/SenMimeTypes.h>
+#include <sen/SenOntoBooks.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPapers.h>
 #include <sen/SenTrash.h>
@@ -348,6 +350,23 @@ Relate(const entry_ref& source, const entry_ref& target, const char* type, const
 		return B_ERROR;
 	}
 	return B_OK;
+}
+
+
+void
+ForgetRelations(const entry_ref& reference)
+{
+	BMessenger server(sen::kServerSignature);
+	if (!server.IsValid())
+		return;
+	// (the relations to the publications of the work are not here: other files are its publications as well)
+	BMessage remove(sen::cmd::kRelationsRemoveMadeBy), answer;
+	remove.AddRef(sen::key::kSourceRef, &reference);
+	remove.AddString("types", sen::onto::books::mime::kAuthorship);
+	remove.AddString("types", sen::onto::papers::mime::kSourceInstitution);
+	remove.AddString("types", sen::mime::kAssociationRelation);
+	if (AskServer(server, &remove, &answer) == B_OK && answer.GetInt32(sen::key::kStatus, 0) < 400 && answer.GetInt32(sen::key::kCount, 0) > 0)
+		spdlog::info("{} relations of the Reference '{}' are made again", (int)answer.GetInt32(sen::key::kCount, 0), reference.name);
 }
 
 

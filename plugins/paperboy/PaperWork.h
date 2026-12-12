@@ -36,6 +36,9 @@ status_t MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, ent
  * ("preprint", "accepted manuscript", "version of record"), "" if it is not known.
  * @return B_OK, B_NOT_INITIALIZED if the SEN server is not running (the next enrichment relates), another error
  */
+/** takes away what Paperboy made of the Reference before (its authors, institutions and topics), which it makes again from what it knows now: the relations to the publications stay */
+void ForgetRelations(const entry_ref& reference);
+
 status_t RelatePublication(const entry_ref& file, const entry_ref& reference, const std::string& stage);
 
 /**
