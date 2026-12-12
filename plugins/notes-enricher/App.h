@@ -1,0 +1,38 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
+ */
+#pragma once
+
+#include <Application.h>
+#include <Entry.h>
+#include <String.h>
+
+#include "NoteTemplate.h"
+
+/**
+ * The plugin of journal entries: opens the entry of a day, made from a template if there is none (sensei::cmd::kDailyNote, the Daily Note item of the SEN menu), and keeps what
+ * an entry says in step with its attributes when it is enriched (the relations of its tags; what the front matter of a note says is taken where the file has no attribute yet).
+ */
+class App : public BApplication {
+public:
+							App();
+	virtual void			AboutRequested();
+	virtual void			MessageReceived(BMessage* message);
+	virtual void			RefsReceived(BMessage* message);
+	virtual void			ArgvReceived(int32 argc, char** argv);
+	virtual void			ReadyToRun();
+	int32					ExitCode() const { return fExitCode; }
+
+private:
+	/** finds the entry of the day and kind, or makes it, and opens it */
+	status_t				_OpenNote(const char* kind, time_t when, bool open);
+	status_t				_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* found);
+	status_t				_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made);
+	status_t				_Sync(const entry_ref& file);
+	void					_Open(const entry_ref& file);
+
+	int32					fExitCode;
+	bool					fHandled;			///< something was asked of this run
+	bool					fCommandLine;
+};

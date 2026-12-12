@@ -17,6 +17,7 @@ sensei
     ├── markdown-extractor    extract
     ├── mime-extractor        extract
     ├── movie-enricher        enrich
+    ├── notes-enricher        enrich
     ├── paperboy              enrich, identify, navigate
     ├── pdf-extractor         extract
     ├── person-enricher       enrich
@@ -42,6 +43,7 @@ sensei
 | `markdown-extractor` (SEN Markdown Extractor) | `sen_plugin_markdown_extractor` 0.2.0 | extract | `text/markdown` | `relation/x-vnd.sen-labs.relation.textref` | `application/x-vnd.sen-plugin.sen-labs.markdown-extractor` |
 | `mime-extractor` (SEN MIME Extractor) | `sen_plugin_mime_extractor` 0.0.1 | extract | `application/x-vnd.Be-meta-mime` | `relation/x-vnd.sen-labs.relation.contains` | `application/x-vnd.sen-plugin.sen-labs.mime-extractor` |
 | `movie-enricher` (SEN Akari (Movie Enricher)) | `sen_plugin_movie_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.movie`, `video` | - | `application/x-vnd.sen-plugin.sen-labs.movie-enricher` |
+| `notes-enricher` (SEN Notes (journal)) | `sen_plugin_notes_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.journal-entry` | - | `application/x-vnd.sen-plugin.sen-labs.notes-enricher` |
 | `paperboy` (SEN Paperboy) | `sen_plugin_paperboy` 0.1.0 | enrich, identify, navigate | `application/pdf`, `application/epub+zip`, `entity/x-vnd.sen-labs.entity.reference`, `relation/x-vnd.sen-labs.relation.citation` | `relation/x-vnd.sen-labs.relation.citation` | `application/x-vnd.sen-plugin.sen-labs.paperboy` |
 | `pdf-extractor` (SEN PDF Extractor) | `sen_plugin_pdf_extractor` 0.2.0 | extract | `application/pdf` | `relation/x-vnd.sen-labs.relation.docref` | `application/x-vnd.sen-plugin.sen-labs.pdf-extractor` |
 | `person-enricher` (SEN Robin (Person Enricher)) | `sen_plugin_person_enricher` 0.1.0 | enrich | `entity/x-vnd.sen-labs.entity.person`, `application/x-person` | - | `application/x-vnd.sen-plugin.sen-labs.person-enricher` |
@@ -72,6 +74,8 @@ sensei
 **mime-extractor**: SEN module to extract the attributes of a MIME type as its contents.
 
 **movie-enricher**: Grabs movie metadata from The Movie Database: title, release, length, poster, and director, crew and cast as people with a Contribution to the movie.\nThis product uses the TMDB API but is not endorsed or certified by TMDB.
+
+**notes-enricher**: Keeps a journal: opens the Markdown note of a day, made from a template if there is none yet, and turns the tags of a note into its labels.
 
 **paperboy**: Finds scientific papers, looks up their metadata and free copies (DOI, arXiv ID or title), makes people of the authors (ORCID, Wikidata) and extracts cited papers.\nSources: OpenAlex, Unpaywall, arXiv, Semantic Scholar, DBLP; no keys needed.
 
