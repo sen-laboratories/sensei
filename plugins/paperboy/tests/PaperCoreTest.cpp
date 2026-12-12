@@ -370,9 +370,6 @@ TestSettings()
 	ParseSettings("thumbnail_size = huge\n", &settings);
 	CHECK(settings.thumbnailSize == "medium");
 	CHECK(ValidateSetting("thumbnail_size", "small") && !ValidateSetting("thumbnail_size", "huge"));
-	// the sheets under the title page: a sign for how long the document is
-	CHECK(StapleLayers(1) == 0 && StapleLayers(2) == 1 && StapleLayers(6) == 1 && StapleLayers(7) == 2 && StapleLayers(20) == 2);
-	CHECK(StapleLayers(21) == 3 && StapleLayers(60) == 3 && StapleLayers(61) == 4 && StapleLayers(900) == 4);
 	// cited works without an id are found by their title: on by default
 	CHECK(settings.titleMatch);
 	ParseSettings("title_match = no\n", &settings);

@@ -87,12 +87,6 @@ struct Settings {
 /** @brief The longer side in pixels of a thumbnail of the size `small` (320), `medium` (640) or `large` (800; also for anything else). */
 int ThumbnailSide(const std::string& size);
 
-/**
- * @brief How many sheets show under the title page in the thumbnail of a document of @p pages pages (0 to 4): a sign for the thickness, not the count (1 page: none, 2 to 6: one,
- * to 20: two, to 60: three, more: four).
- */
-int StapleLayers(int pages);
-
 /** @brief Reads `key = value` lines into the settings; unknown keys and bad values are ignored (the defaults stay). */
 void ParseSettings(const std::string& text, Settings* settings);
 

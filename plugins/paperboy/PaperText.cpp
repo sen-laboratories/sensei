@@ -5,7 +5,6 @@
 
 #include "PaperText.h"
 
-#include "PaperSettings.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -273,45 +272,29 @@ ReadDocumentFacts(const std::string& path, int maxPages, DocumentFacts* facts)
 }
 
 
-namespace {
-
-/**
- * The title page with the sheets of the document under it, as a stack that is stapled at the top left: the page is repeated @p layers times behind itself, each copy shifted
- * @p step pixels to the left and up, with a thin grey edge so that the sheets can be told apart. The result has a transparent background and is @p layers * @p step larger
- * than the page in both directions. @p page is RGB without alpha.
- */
-fz_pixmap*
-StapledStack(fz_context* ctx, fz_pixmap* page, int layers, int step)
+int
+CountPages(const std::string& path)
 {
-	const int shift = layers * step;
-	fz_pixmap* stack = fz_new_pixmap(ctx, fz_device_rgb(ctx), page->w + shift, page->h + shift, NULL, 1);
+	fz_context* ctx = fz_new_context(NULL, NULL, 64 * 1024 * 1024);
+	if (ctx == NULL)
+		return 0;
+	fz_document* doc = NULL;
+	int pages = 0;
+	fz_var(doc);
+	fz_var(pages);
 	fz_try(ctx) {
-		fz_clear_pixmap(ctx, stack);
-		for (int k = layers; k >= 0; k--) {
-			// (k = layers is the sheet at the far top left, 0 the title page at the bottom right)
-			const int x0 = (layers - k) * step;
-			const int y0 = (layers - k) * step;
-			for (int y = 0; y < page->h; y++) {
-				unsigned char* to = stack->samples + (size_t)(y0 + y) * stack->stride + (size_t)x0 * 4;
-				const unsigned char* from = page->samples + (size_t)y * page->stride;
-				for (int x = 0; x < page->w; x++, to += 4, from += page->n) {
-					const bool edge = x == 0 || y == 0 || x == page->w - 1 || y == page->h - 1;
-					to[0] = edge ? 0x8a : from[0];
-					to[1] = edge ? 0x8a : from[1];
-					to[2] = edge ? 0x8a : from[2];
-					to[3] = 0xff;
-				}
-			}
-		}
+		fz_register_document_handlers(ctx);
+		doc = fz_open_document(ctx, path.c_str());
+		if (!fz_needs_password(ctx, doc) && !fz_is_document_reflowable(ctx, doc))
+			pages = fz_count_pages(ctx, doc);
 	}
 	fz_catch(ctx) {
-		fz_drop_pixmap(ctx, stack);
-		fz_rethrow(ctx);
+		pages = 0;
 	}
-	return stack;
+	fz_drop_document(ctx, doc);
+	fz_drop_context(ctx);
+	return pages;
 }
-
-}	// namespace
 
 
 status_t
@@ -344,24 +327,10 @@ RenderTitlePage(const std::string& path, int maxSide, std::string* png)
 				const fz_rect bounds = fz_bound_page(ctx, page);
 				const float longer = fz_max(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0);
 				if (longer > 0) {
-					// (the sheets under the page make the picture larger: the page is drawn smaller by as much, so that it stays within maxSide)
-					const int layers = paperboy::StapleLayers(fz_count_pages(ctx, doc));
-					const int step = layers > 0 ? std::max(2, maxSide / 120) : 0;
-					const float scale = (maxSide - layers * step) / longer;
+					const float scale = maxSide / longer;
 					fz_pixmap* pixmap = fz_new_pixmap_from_page(ctx, page, fz_scale(scale, scale), fz_device_rgb(ctx), 0);
-					fz_try(ctx) {
-						if (layers > 0) {
-							fz_pixmap* stack = StapledStack(ctx, pixmap, layers, step);
-							fz_try(ctx)
-								buffer = fz_new_buffer_from_pixmap_as_png(ctx, stack, fz_default_color_params);
-							fz_always(ctx)
-								fz_drop_pixmap(ctx, stack);
-							fz_catch(ctx)
-								fz_rethrow(ctx);
-						} else {
-							buffer = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
-						}
-					}
+					fz_try(ctx)
+						buffer = fz_new_buffer_from_pixmap_as_png(ctx, pixmap, fz_default_color_params);
 					fz_always(ctx)
 						fz_drop_pixmap(ctx, pixmap);
 					fz_catch(ctx)

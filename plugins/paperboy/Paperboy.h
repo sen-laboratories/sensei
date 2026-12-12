@@ -153,6 +153,8 @@ private:
 	void						_FetchReferences(const paperboy::Paper& paper, std::vector<paperboy::Reference>* references);
 	/** The title page of the document as the thumbnail of the file (setting `thumbnail`); one that is there stays unless @p replace. @return true if it was written */
 	bool						_WriteThumbnail(const entry_ref& file, bool replace);
+	/** the number of pages of a PDF, as schema:numberOfPages (what is there stays unless @p replace) */
+	void						_WritePageCount(const entry_ref& file, bool replace);
 	/** The thumbnail of a paper is the one of its Reference, if that has none or @p replace. */
 	void						_ShareThumbnail(const entry_ref& from, const entry_ref& to, bool replace = false);
 	/** @return true if the file was renamed after the pattern of the settings */

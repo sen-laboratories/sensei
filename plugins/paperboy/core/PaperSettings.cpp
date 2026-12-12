@@ -130,19 +130,6 @@ ThumbnailSide(const std::string& size)
 }
 
 
-int
-StapleLayers(int pages)
-{
-	if (pages <= 1)
-		return 0;
-	if (pages <= 6)
-		return 1;
-	if (pages <= 20)
-		return 2;
-	return pages <= 60 ? 3 : 4;
-}
-
-
 void
 ParseSettings(const std::string& text, Settings* settings)
 {

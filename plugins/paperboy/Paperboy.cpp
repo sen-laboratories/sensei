@@ -34,6 +34,7 @@
 #include <sen/SenChoice.h>
 #include <sen/SenLibrary.h>
 #include <sen/SenList.h>
+#include <sen/SenOntoPapers.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/SenSocketHttp.h>
 #include <sen/Sensei.h>
@@ -692,8 +693,10 @@ Paperboy::MakeThumbnail(const entry_ref& file, bool replace)
 	bool done = false;
 	if (store::IsReference(file)) {
 		const std::vector<entry_ref> publications = work::PublicationsOf(file);
-		for (const entry_ref& publication : publications)
+		for (const entry_ref& publication : publications) {
+			_WritePageCount(publication, replace);
 			_WriteThumbnail(publication, replace);
+		}
 		// the one of the best publication (a file before the bookmark of the page), else of any that has one
 		const int best = work::PreferredPublication(publications);
 		if (best >= 0 && HasThumbnail(publications[best]))
@@ -707,10 +710,26 @@ Paperboy::MakeThumbnail(const entry_ref& file, bool replace)
 			}
 		}
 		done = HasThumbnail(file);
-	} else
+	} else {
+		_WritePageCount(file, replace);
 		done = _WriteThumbnail(file, replace) || (!replace && HasThumbnail(file));
+	}
 	fSettings.thumbnail = wanted;
 	return done ? B_OK : B_ERROR;
+}
+
+
+void
+Paperboy::_WritePageCount(const entry_ref& file, bool replace)
+{
+	BNode node(&file);
+	attr_info info;
+	if (node.InitCheck() != B_OK || (!replace && node.GetAttrInfo(sen::onto::papers::attr::kNumberOfPages, &info) == B_OK))
+		return;
+	BPath path(&file);
+	const int32 pages = CountPages(path.Path());
+	if (pages > 0)
+		node.WriteAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages));
 }
 
 
@@ -745,6 +764,11 @@ Paperboy::_ShareThumbnail(const entry_ref& from, const entry_ref& to, bool repla
 {
 	BNode source(&from), target(&to);
 	attr_info info;
+	// (the Reference shows the number of pages of its publication, as it shows its picture)
+	int32 pages = 0;
+	if (source.ReadAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages)) == (ssize_t)sizeof(pages)
+			&& (replace || target.GetAttrInfo(sen::onto::papers::attr::kNumberOfPages, &info) != B_OK))
+		target.WriteAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages));
 	if (!fSettings.thumbnail || source.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) != B_OK || info.size <= 0 || info.size > 4 * 1024 * 1024)
 		return;
 	attr_info has;
@@ -986,6 +1010,7 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		bool renamed = fSettings.rename && _Rename(file, named);
 		if (renamed)
 			reply->AddRef("refs", file);
+		_WritePageCount(*file, overwrite);
 		_WriteThumbnail(*file, overwrite);
 		reply->AddString(attr::kTitle, title.c_str());
 		fSummaryTitle = "Title from the document";
@@ -1009,6 +1034,7 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	bool renamed = fSettings.rename && _Rename(file, paper);
 	if (renamed)
 		reply->AddRef("refs", file);
+	_WritePageCount(*file, overwrite);
 	_WriteThumbnail(*file, overwrite);
 
 	// the authors are people next to the paper (after the rename: their relation is to the file as it is called now)
@@ -1250,6 +1276,7 @@ Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file, std::str
 		store::WritePaper(node, paper, source::kAttribute, paper.fromUnpaywall, false, std::vector<paperboy::Reference>());
 	else
 		store::WriteDocumentTitle(node, title, false);
+	_WritePageCount(*file, false);
 	if (_WriteThumbnail(*file, false))
 		_ShareThumbnail(*file, reference);
 	work::RelatePublication(*file, reference, work::VersionStageOf(paper));
