@@ -12,7 +12,7 @@
 #include "NoteTemplate.h"
 
 /**
- * The plugin of journal entries: opens the entry of a day, made from a template if there is none (sensei::cmd::kDailyNote, the Daily Note item of the SEN menu), and keeps what
+ * The plugin of journal entries: opens the entry of a day, made from a template if there is none (sensei::cmd::kDailyNote, the Add Journal Entry item of the SEN menu), and keeps what
  * an entry says in step with its attributes when it is enriched (the relations of its tags; what the front matter of a note says is taken where the file has no attribute yet).
  * It also answers the settings window and an editor of an entry (sensei::cmd::kNoteTemplate, kNoteMoved).
  */
