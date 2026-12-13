@@ -12,6 +12,11 @@
  * Placeholders: `{{date}}` (YYYY-MM-DD) or `{{date:FORMAT}}`, `{{time}}` (HH:mm) or `{{time:FORMAT}}`, `{{title}}`, `{{kind}}`, `{{weekday}}` (also `{{dayofweek}}`), `{{context}}`,
  * `{{context_id}}`, `{{template}}` and `{{longdate}}` (the date with the weekday, written as is usual in the language of the person). In a format: `YYYY` `YY` the year, `MMMM` `MMM` `MM` `M` the month, `DD` `D` the day, `dddd` `ddd` the weekday, `HH` `H` `mm` the time;
  * other characters stay as they are. A placeholder that is not known stays in the text.
+ *
+ * A template is front matter and text. Of its front matter `description` (what the template is for) and `prov:used` (where it comes from) are about the template and are
+ * not written into notes; `title` is the title of the note.
+ *
+ * In a note, all that is not front matter is its content: there is no place in a template that marks where text goes.
  */
 
 #include <string>
@@ -53,14 +58,50 @@ std::string FormatDate(const Day& day, const std::string& format, const Names& n
 /** the text with its placeholders filled in */
 std::string Expand(const std::string& text, const Values& values);
 
-/** the name of the file of an entry: `2026-12-12.md` for a log, `2026-12-12 (plan).md` for the other kinds */
-std::string FileName(const Values& values);
+/**
+ * The name of the file of an entry from @p pattern (placeholders, `.md` is added): `2026-12-12.md` for a log with `{{date}}`; the other kinds are told apart,
+ * `2026-12-12 (plan).md`, when the pattern does not say the kind.
+ */
+std::string FileName(const Values& values, const std::string& pattern = "{{date}}");
 
-/** the name of the template of a kind: `daily.md`, `reflection.md`, `plan.md` */
+/** the title that an entry gets by itself: the date, `Plan 2026-12-12`, `Looking back 2026-12-12` */
+std::string AutoTitle(const Values& values);
+
+/** what a template says about itself in its front matter */
+struct TemplateInfo {
+	std::string description;	///< `description`: what it is for
+	std::string source;			///< `prov:used`: where it comes from
+	std::string kind = "log";	///< `kind`: the kind of entry that it is for
+};
+
+TemplateInfo InfoOf(const std::string& templateText);
+
+/** the title of a note made with @p templateText: the `title` of its front matter filled in, else AutoTitle() */
+std::string TitleFor(const std::string& templateText, const Values& values);
+
+/** the name of the template of a kind that comes with the journal: `log-productivity.md`, `reflection-evening.md`, `plan-day.md` */
 std::string TemplateFileName(const std::string& kind);
 
-/** the template of a kind that comes with the plugin */
+/** the template of a kind that the plugin falls back to where the templates of the journal are not installed */
 std::string DefaultTemplate(const std::string& kind);
+
+/** a template filled in for a new note */
+std::string Render(const std::string& templateText, const Values& values);
+
+/**
+ * What a person wrote in the text of a note that was made with @p templateText: without the lines of the template at its start and at its end, when they are unchanged. The
+ * heading of a section that has something written in it stays with it (the title, a heading of the first level, does not).
+ */
+std::string WrittenText(const std::string& body, const std::string& templateText, const Values& values);
+
+/**
+ * The note (front matter and text) with a template applied: @p newTemplate filled in, followed by what was written (nothing of it is lost). The front matter of the note
+ * stays; the keys that only the template has are added and `kind` says the new one. @p from: the day and kind that the note was made with @p oldTemplate for.
+ */
+std::string ApplyTemplate(const std::string& note, const std::string& oldTemplate, const Values& from, const std::string& newTemplate, const Values& to);
+
+/** the note with the first heading that says the day of @p from saying the day of @p to */
+std::string MoveHeading(const std::string& note, const Values& from, const Values& to);
 
 /** `2026-12-12`, at the start of a longer text too; false if it is no date */
 bool ParseDate(const std::string& text, Day* day);

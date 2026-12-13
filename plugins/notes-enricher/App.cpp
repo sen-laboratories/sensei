@@ -137,29 +137,25 @@ IsJournalEntry(BNode& node)
 		|| (node.ReadAttrString("BEOS:TYPE", &type) == B_OK && type == journal::mime::kJournalEntry);
 }
 
-/** the text of the template of a kind: the file of the person if there is one (it is made with what comes with the plugin, so that it can be changed) */
-std::string
-TemplateText(const std::string& kind)
+/** what a template is filled with for a day and kind: the names, the date in full, the current context */
+notes::Values
+ValuesFor(const notes::Day& day, const std::string& kind)
 {
-	BPath path;
-	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("sen/notes/templates") != B_OK)
-		return notes::DefaultTemplate(kind);
-	create_directory(path.Path(), 0755);
-	if (path.Append(notes::TemplateFileName(kind).c_str()) != B_OK)
-		return notes::DefaultTemplate(kind);
-
-	entry_ref ref;
-	std::string text;
-	if (get_ref_for_path(path.Path(), &ref) == B_OK && BEntry(&ref).Exists() && ReadText(ref, &text) == B_OK)
-		return text;
-
-	text = notes::DefaultTemplate(kind);
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_FAIL_IF_EXISTS);
-	if (file.InitCheck() == B_OK) {
-		file.Write(text.data(), text.size());
-		BNodeInfo(&file).SetType(kNoteType);
-	}
-	return text;
+	notes::Values values;
+	values.day = day;
+	values.names = LocalNames();
+	values.kind = kind;
+	struct tm parts = {};
+	parts.tm_year = day.year - 1900;
+	parts.tm_mon = day.month - 1;
+	parts.tm_mday = day.day;
+	parts.tm_hour = 12;
+	parts.tm_isdst = -1;
+	BString longDate;
+	if (BDateFormat().Format(longDate, mktime(&parts), B_FULL_DATE_FORMAT) >= 0)
+		values.longDate = longDate.String();
+	values.title = notes::AutoTitle(values);
+	return values;
 }
 
 }	// namespace
@@ -236,6 +232,14 @@ App::ArgvReceived(int32 argc, char** argv)
 
 
 void
+App::Pulse()
+{
+	if (fSession.Expired())
+		PostMessage(B_QUIT_REQUESTED);
+}
+
+
+void
 App::RefsReceived(BMessage* message)
 {
 	// the server, to enrich entries (the tags of an entry become its labels): it says `wipe`. Without it somebody opens a note, and the system chose this plugin as the
@@ -256,7 +260,22 @@ App::RefsReceived(BMessage* message)
 void
 App::MessageReceived(BMessage* message)
 {
+	// the settings window of SEN (or Shoji) asks for the settings and sends the changes; the instance that is started for it ends with the session
+	if (fSession.Handle(message, &fSettingsProvider, kApplicationSignature)) {
+		fHandled = true;
+		if (fSession.IsEnded())
+			PostMessage(B_QUIT_REQUESTED);
+		else
+			SetPulseRate(5000000);
+		return;
+	}
 	switch (message->what) {
+		case sensei::cmd::kNoteTemplate:
+		case sensei::cmd::kNoteMoved:
+			fHandled = true;
+			_Answer(message);
+			PostMessage(B_QUIT_REQUESTED);
+			break;
 		case sensei::cmd::kDailyNote:
 		{
 			fHandled = true;
@@ -287,20 +306,17 @@ App::ReadyToRun()
 status_t
 App::_OpenNote(const char* kind, time_t when, bool open)
 {
-	notes::Values values;
-	values.day = LocalDay(when);
-	values.names = LocalNames();
-	values.kind = kind;
-	BString longDate;
-	if (BDateFormat().Format(longDate, when, B_FULL_DATE_FORMAT) >= 0)
-		values.longDate = longDate.String();
+	notes::Values values = ValuesFor(LocalDay(when), kind);
+	const notes::Day now = LocalDay(time(NULL));
+	values.day.hour = now.hour;
+	values.day.minute = now.minute;
 
 	entry_ref folder;
 	BString context;
 	status_t status = sen::library::FolderFor(journal::mime::kJournalEntry, &folder, NULL, true, &context);
 	if (status != B_OK) {
 		fprintf(stderr, "no folder for journal entries: %s\n", strerror(status));
-		BAlert* alert = new BAlert("Daily Note", "The journal folder could not be made. Is the SEN server running?", "OK");
+		BAlert* alert = new BAlert("Add Journal Entry", "The journal folder could not be made. Is the SEN server running?", "OK");
 		alert->Go(NULL);
 		return status;
 	}
@@ -327,26 +343,32 @@ App::_OpenNote(const char* kind, time_t when, bool open)
 status_t
 App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* found)
 {
-	const std::string name = notes::FileName(values);
+	notes::Settings settings;
+	notes::LoadSettings(&settings);
+	const std::string name = notes::FileName(values, settings.fileName);
 	BDirectory directory(&folder);
-	BEntry entry(&directory, name.c_str());
-	if (entry.Exists()) {
+
+	// the day and kind that an entry has; one without a date is taken to be what its name says
+	const auto matches = [&values](BEntry& entry, bool named) -> bool {
 		BNode node(&entry);
-		if (IsJournalEntry(node))
-			return entry.GetRef(found);
-	}
-	// (a renamed one: an entry of the same day and kind)
-	directory.Rewind();
-	while (directory.GetNextEntry(&entry) == B_OK) {
-		BNode node(&entry);
+		if (!entry.IsFile() || !IsJournalEntry(node))
+			return false;
 		time_t date = 0;
 		struct tm parts;
 		BString kind("log");
-		if (!entry.IsFile() || !IsJournalEntry(node) || node.ReadAttr(journal::attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) != (ssize_t) sizeof(date)
-			|| gmtime_r(&date, &parts) == NULL)
-			continue;
 		node.ReadAttrString(journal::attr::kEntryKind, &kind);
-		if (parts.tm_year + 1900 == values.day.year && parts.tm_mon + 1 == values.day.month && parts.tm_mday == values.day.day && kind == values.kind.c_str())
+		if (node.ReadAttr(journal::attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) != (ssize_t) sizeof(date) || gmtime_r(&date, &parts) == NULL)
+			return named;
+		return parts.tm_year + 1900 == values.day.year && parts.tm_mon + 1 == values.day.month && parts.tm_mday == values.day.day && kind == values.kind.c_str();
+	};
+
+	// (the one of the usual name first; a note whose date was changed keeps its name and is not the entry of that day any more)
+	BEntry entry(&directory, name.c_str());
+	if (entry.Exists() && matches(entry, true))
+		return entry.GetRef(found);
+	directory.Rewind();
+	while (directory.GetNextEntry(&entry) == B_OK) {
+		if (matches(entry, false))
 			return entry.GetRef(found);
 	}
 	return B_ENTRY_NOT_FOUND;
@@ -356,19 +378,22 @@ App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* 
 status_t
 App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 {
-	const std::string templateName = notes::TemplateFileName(values.kind);
+	notes::Settings settings;
+	notes::LoadSettings(&settings);
+	std::string templateName;
+	const std::string templateText = notes::TemplateText(values.kind, settings, &templateName);
 	values.templateName = templateName;
-	const std::string date = notes::FormatDate(values.day, "YYYY-MM-DD", values.names);
-	values.title = values.kind == "log" ? date : (values.kind == "plan" ? "Plan " : "Looking back ") + date;
-	const std::string text = notes::Expand(TemplateText(values.kind), values);
+	values.title = notes::TitleFor(templateText, values);
+	const std::string text = notes::Render(templateText, values);
 
-	// (another file that is no entry may have the name: it is left alone)
+	// (another file may have the name, a note of another day or no note: it is left alone and a number is added)
 	BDirectory directory(&folder);
-	std::string name = notes::FileName(values);
+	const std::string wanted = notes::FileName(values, settings.fileName);
+	std::string name = wanted;
 	BFile file;
 	status_t status = directory.CreateFile(name.c_str(), &file, true);
-	if (status == B_FILE_EXISTS) {
-		name = date + " (" + values.kind + ").md";
+	for (int number = 2; status == B_FILE_EXISTS && number < 100; number++) {
+		name = wanted.substr(0, wanted.size() - 3) + " " + std::to_string(number) + ".md";
 		status = directory.CreateFile(name.c_str(), &file, true);
 	}
 	if (status != B_OK)
@@ -391,7 +416,72 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 	WriteString(node, journal::attr::kTitle, values.title);
 	WriteString(node, journal::attr::kTemplateUsed, templateName);
 	sensei::ApplyStickyClassifications(*made);
+	// (the tags that the template says are the tags of the new entry, and its labels)
+	_Sync(*made);
 	return B_OK;
+}
+
+
+void
+App::_Answer(BMessage* message)
+{
+	BMessenger target;
+	if (message->FindMessenger("reply_to", &target) != B_OK)
+		return;
+	BMessage answer(sensei::cmd::kNoteAnswer);
+	answer.AddInt32("request", message->what);
+
+	const std::string text = message->GetString("text", "");
+	const std::string kind = message->GetString("kind", "log");
+	const std::string fromKind = message->GetString("fromKind", kind.c_str());
+	notes::Day day, fromDay;
+	status_t result = notes::ParseDate(message->GetString("date", ""), &day) ? B_OK : B_BAD_VALUE;
+	if (!notes::ParseDate(message->GetString("fromDate", ""), &fromDay))
+		fromDay = day;
+
+	if (result == B_OK) {
+		notes::Settings settings;
+		notes::LoadSettings(&settings);
+		notes::Values values = ValuesFor(day, notes::IsKind(kind) ? kind : "log");
+		notes::Values from = ValuesFor(fromDay, notes::IsKind(fromKind) ? fromKind : "log");
+		entry_ref folder;
+		BString context;
+		if (sen::library::FolderFor(journal::mime::kJournalEntry, &folder, NULL, false, &context) == B_OK)
+			values.context = from.context = context.String();
+		const std::string title = message->GetString("title", "");
+
+		// (the title of each is what its template says; a title that was made that way, or by the date alone, follows: one of the person's own stays)
+		std::string templateName;
+		const std::string wanted = notes::TemplateText(values.kind, settings, &templateName);
+		const std::string old = notes::TemplateText(from.kind, settings, &from.templateName);
+		values.templateName = templateName;
+		from.title = notes::TitleFor(old, from);
+		values.title = notes::TitleFor(wanted, values);
+		const bool automatic = title.empty() || title == from.title || title == notes::AutoTitle(from);
+
+		if (message->what == sensei::cmd::kNoteTemplate) {
+			const notes::Day now = LocalDay(time(NULL));
+			values.day.hour = now.hour;
+			values.day.minute = now.minute;
+			if (!automatic)
+				values.title = from.title = title;
+			answer.AddString("text", notes::ApplyTemplate(text, old, from, wanted, values).c_str());
+			answer.AddString("template", templateName.c_str());
+		} else {
+			// only what was made automatically follows: a title or a name of the person's own stays
+			if (!title.empty() && automatic && values.title != title)
+				answer.AddString("title", values.title.c_str());
+			const std::string name = message->GetString("name", "");
+			const std::string newName = notes::FileName(values, settings.fileName);
+			if (name == notes::FileName(from, settings.fileName) && newName != name)
+				answer.AddString("name", newName.c_str());
+			const std::string moved = notes::MoveHeading(text, from, values);
+			if (moved != text)
+				answer.AddString("text", moved.c_str());
+		}
+	}
+	answer.AddInt32("result", result);
+	target.SendMessage(&answer, (BHandler*) NULL, 2000000);
 }
 
 
@@ -412,10 +502,13 @@ App::_Sync(const entry_ref& file)
 	if (node.ReadAttrString(sen::attr::kType, &type) != B_OK || type.IsEmpty())
 		WriteString(node, sen::attr::kType, journal::mime::kJournalEntry, B_MIME_STRING_TYPE);
 
+	notes::Settings settings;
+	notes::LoadSettings(&settings);
+
 	// the relations of the tags are made again from the list: those that this plugin made go first (and only those)
 	int32 removed = 0;
 	BMessenger server(sen::kServerSignature);
-	if (server.IsValid()) {
+	if (settings.tagLabels && server.IsValid()) {
 		BMessage request(sen::cmd::kRelationsRemoveMadeBy), reply;
 		request.AddRef(sen::key::kSourceRef, &file);
 		request.AddString("types", sen::mime::kAssociationRelation);
@@ -424,7 +517,7 @@ App::_Sync(const entry_ref& file)
 	}
 
 	// what the front matter says, where the file does not say it yet (attributes beat the content; after a first time the tags of the file count, also none)
-	const auto fields = sen::note::Fields(sen::note::Split(text).front);
+	const auto fields = sen::note::Fields(settings.frontMatter ? sen::note::Split(text).front : std::string());
 	const auto first = [&fields](std::initializer_list<const char*> keys) -> std::string {
 		for (const char* key : keys) {
 			const auto hit = fields.find(key);
@@ -457,15 +550,17 @@ App::_Sync(const entry_ref& file)
 	BString subject;
 	node.ReadAttrString(journal::attr::kSubject, &subject);
 	std::vector<std::string> labels = sen::note::SplitTags(subject.String());
-	for (std::string& label : labels) {
-		BString lower(label.c_str());
-		lower.ToLower();
-		label = lower.String();
+	if (settings.lowercase) {
+		for (std::string& label : labels) {
+			BString lower(label.c_str());
+			lower.ToLower();
+			label = lower.String();
+		}
 	}
-	if (!labels.empty()) {
+	if (settings.tagLabels && !labels.empty()) {
 		sensei::ClassificationMaker maker;
 		const int32 linked = maker.Make(file, std::vector<std::string>(), labels);
-		printf("%s: %d label(s)\n", file.name, (int) linked);
+		fprintf(stderr, "%s: %d label(s)\n", file.name, (int) linked);
 	}
 	return B_OK;
 }

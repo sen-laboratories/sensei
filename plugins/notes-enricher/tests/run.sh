@@ -6,5 +6,9 @@
 set -e
 cd "$(dirname "$0")/.."
 out=${TMPDIR:-/tmp}/notes-core-test
-${CXX:-c++} -std=c++17 -Wall -Wextra -Icore -o "$out" tests/NoteTest.cpp core/*.cpp
+# (the headers of sento as <sen/...>, from the sibling repository)
+headers=$(mktemp -d)
+trap 'rm -rf "$headers"' EXIT
+ln -s "$(cd ../../../sento/src/cpp/include && pwd)" "$headers/sen"
+${CXX:-c++} -std=c++17 -Wall -Wextra -Icore -I"$headers" -o "$out" tests/NoteTest.cpp core/*.cpp
 "$out"

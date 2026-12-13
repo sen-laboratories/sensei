@@ -161,6 +161,9 @@ private:
 			reply.AddString(sen::key::kDetail, detail.c_str());
 		}
 		reply.AddMessage(sen::settings::form::kFieldSettings, &settings);
+		// (what a change does to the schema, e.g. the description of what was chosen)
+		if (!schema.IsEmpty())
+			reply.AddMessage(sen::settings::form::kFieldSchema, &schema);
 		message->SendReply(&reply);
 	}
 

@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <vector>
+
+#include <sen/SenNote.h>
+
 namespace notes {
 
 namespace {
@@ -43,6 +47,95 @@ Value(const std::string& name, const std::string& format, const Values& values, 
 		return values.templateName;
 	*known = false;
 	return std::string();
+}
+
+/** without the blank lines at the start and the blanks at the end (the indent of the first line stays) */
+std::string
+Framed(const std::string& text)
+{
+	size_t start = 0;
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] == '\n')
+			start = i + 1;
+		else if (text[i] != ' ' && text[i] != '\t' && text[i] != '\r')
+			break;
+	}
+	const size_t end = text.find_last_not_of(" \t\r\n");
+	return end == std::string::npos || end < start ? std::string() : text.substr(start, end + 1 - start);
+}
+
+std::string
+Tidied(std::string text)
+{
+	while (text.size() > 2 && text.compare(text.size() - 3, 3, "\n\n\n") == 0)
+		text.pop_back();
+	return text;
+}
+
+/** the lines of a text, without the blanks at their ends */
+std::vector<std::string>
+Lines(const std::string& text)
+{
+	std::vector<std::string> lines;
+	size_t start = 0;
+	while (start < text.size()) {
+		size_t end = text.find('\n', start);
+		if (end == std::string::npos)
+			end = text.size();
+		const std::string line = text.substr(start, end - start);
+		const size_t last = line.find_last_not_of(" \t\r");
+		lines.push_back(last == std::string::npos ? std::string() : line.substr(0, last + 1));
+		start = end + 1;
+	}
+	return lines;
+}
+
+bool
+IsSection(const std::string& line)
+{
+	return line.compare(0, 2, "##") == 0;
+}
+
+/** the keys of the front matter of a template that are about the template */
+const char* const kAboutKeys[] = {"description", "prov:used"};
+
+std::string
+Field(const std::string& templateText, const char* key)
+{
+	const auto fields = sen::note::Fields(sen::note::Split(templateText).front);
+	const auto hit = fields.find(key);
+	if (hit == fields.end())
+		return std::string();
+	std::string value;
+	for (const std::string& each : hit->second)
+		value += value.empty() ? each : ", " + each;
+	return value;
+}
+
+/** the front matter of a template as a note gets it */
+std::string
+NoteFront(std::string front, const Values& values)
+{
+	for (const char* key : kAboutKeys)
+		front = sen::note::RemoveProperty(front, key);
+	if (sen::note::HasProperty(front, "kind"))
+		front = sen::note::SetProperty(front, "kind", values.kind);
+	return front;
+}
+
+/** whether the section whose heading is line @p at has only what the template (from line @p in) has in it */
+bool
+IsUntouched(const std::vector<std::string>& lines, size_t at, const std::vector<std::string>& of, size_t in)
+{
+	size_t next = in + 1;
+	for (size_t i = at + 1; i < lines.size() && (lines[i].empty() || lines[i][0] != '#'); i++) {
+		if (lines[i].empty())
+			continue;
+		if (next >= of.size() || lines[i] != of[next])
+			return false;
+		next++;
+	}
+	return true;
 }
 
 }	// namespace
@@ -134,17 +227,59 @@ Expand(const std::string& text, const Values& values)
 
 
 std::string
-FileName(const Values& values)
+FileName(const Values& values, const std::string& pattern)
 {
-	const std::string pattern = values.kind == "log" || !IsKind(values.kind) ? "{{date}}" : "{{date}} ({{kind}})";
-	return Expand(pattern, values) + ".md";
+	std::string name = Expand(pattern, values);
+	if (values.kind != "log" && IsKind(values.kind) && pattern.find("{{kind}}") == std::string::npos)
+		name += " (" + values.kind + ")";
+	for (char& c : name) {
+		if (c == '/' || c == '\n')
+			c = '-';
+	}
+	return name + ".md";
+}
+
+
+std::string
+AutoTitle(const Values& values)
+{
+	const std::string date = FormatDate(values.day, "YYYY-MM-DD", values.names);
+	if (values.kind == "plan")
+		return "Plan " + date;
+	if (values.kind == "reflection")
+		return "Looking back " + date;
+	return date;
+}
+
+
+TemplateInfo
+InfoOf(const std::string& templateText)
+{
+	TemplateInfo info;
+	info.description = Field(templateText, "description");
+	info.source = Field(templateText, "prov:used");
+	const std::string kind = Field(templateText, "kind");
+	if (IsKind(kind))
+		info.kind = kind;
+	return info;
+}
+
+
+std::string
+TitleFor(const std::string& templateText, const Values& values)
+{
+	// (a title that asks for the title is filled with the automatic one)
+	Values with = values;
+	with.title = AutoTitle(values);
+	const std::string title = Expand(Field(templateText, "title"), with);
+	return title.empty() ? with.title : title;
 }
 
 
 std::string
 TemplateFileName(const std::string& kind)
 {
-	return kind == "reflection" ? "reflection.md" : (kind == "plan" ? "plan.md" : "daily.md");
+	return kind == "reflection" ? "reflection-evening.md" : (kind == "plan" ? "plan-day.md" : "log-productivity.md");
 }
 
 
@@ -152,10 +287,108 @@ std::string
 DefaultTemplate(const std::string& kind)
 {
 	if (kind == "reflection")
-		return "# Looking back: {{longdate}}\n\n## What happened\n\n\n## What I learned\n\n";
+		return "# Looking back: {{longdate}}\n\n## What happened\n\n## What I learned\n\n";
 	if (kind == "plan")
-		return "# Plan: {{longdate}}\n\n## Goals\n\n- \n";
+		return "# Plan: {{longdate}}\n\n## Goals\n\n- \n\n## Notes\n\n";
 	return "# {{longdate}}\n\n";
+}
+
+
+std::string
+Render(const std::string& templateText, const Values& values)
+{
+	sen::note::Document document = sen::note::Split(templateText);
+	if (!document.front.empty())
+		document.front = NoteFront(document.front, values);
+	return Tidied(Expand(sen::note::Join(document), values));
+}
+
+
+std::string
+WrittenText(const std::string& body, const std::string& templateText, const Values& values)
+{
+	const std::vector<std::string> lines = Lines(body);
+	std::vector<std::string> of;
+	for (const std::string& line : Lines(Expand(sen::note::Split(templateText).body, values))) {
+		if (!line.empty())
+			of.push_back(line);
+	}
+
+	// the lines of the template at the start, as far as they are unchanged
+	size_t start = 0, matched = 0;
+	for (; start < lines.size(); start++) {
+		if (lines[start].empty())
+			continue;
+		if (matched >= of.size() || lines[start] != of[matched] || (IsSection(lines[start]) && !IsUntouched(lines, start, of, matched)))
+			break;
+		matched++;
+	}
+	// and at the end
+	size_t end = lines.size(), left = of.size();
+	for (; end > start; end--) {
+		if (lines[end - 1].empty())
+			continue;
+		if (left == 0 || lines[end - 1] != of[left - 1])
+			break;
+		left--;
+	}
+
+	std::string written;
+	for (size_t i = start; i < end; i++)
+		written += lines[i] + "\n";
+	return Framed(written);
+}
+
+
+std::string
+ApplyTemplate(const std::string& note, const std::string& oldTemplate, const Values& from, const std::string& newTemplate, const Values& to)
+{
+	const sen::note::Document document = sen::note::Split(note);
+	const sen::note::Document wanted = sen::note::Split(newTemplate);
+	const std::string written = WrittenText(document.body, oldTemplate, from);
+
+	sen::note::Document result;
+	result.body = Render(wanted.body, to);
+	if (!written.empty())
+		result.body = Framed(result.body) + (Framed(result.body).empty() ? "" : "\n\n") + written + "\n";
+
+	result.front = document.front;
+	const std::string added = wanted.front.empty() ? std::string() : Expand(NoteFront(wanted.front, to), to);
+	for (const sen::note::Property& property : sen::note::Properties(added)) {
+		if (property.editable && !sen::note::HasProperty(result.front, property.key))
+			result.front = sen::note::SetProperty(result.front, property.key, property.value);
+	}
+	if (sen::note::HasProperty(result.front, "kind"))
+		result.front = sen::note::SetProperty(result.front, "kind", to.kind);
+	return sen::note::Join(result);
+}
+
+
+std::string
+MoveHeading(const std::string& note, const Values& from, const Values& to)
+{
+	sen::note::Document document = sen::note::Split(note);
+	std::string& body = document.body;
+	size_t line = 0;
+	while (line < body.size()) {
+		size_t end = body.find('\n', line);
+		if (end == std::string::npos)
+			end = body.size();
+		if (body[line] == '#') {
+			// (the date as it is written in full, else as a number)
+			const std::string olds[] = {Expand("{{longdate}}", from), FormatDate(from.day, "YYYY-MM-DD", from.names)};
+			const std::string news[] = {Expand("{{longdate}}", to), FormatDate(to.day, "YYYY-MM-DD", to.names)};
+			for (int i = 0; i < 2; i++) {
+				const size_t hit = body.find(olds[i], line);
+				if (hit != std::string::npos && hit + olds[i].size() <= end) {
+					body.replace(hit, olds[i].size(), news[i]);
+					return sen::note::Join(document);
+				}
+			}
+		}
+		line = end + 1;
+	}
+	return note;
 }
 
 
