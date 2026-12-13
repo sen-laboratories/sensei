@@ -328,8 +328,7 @@ MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, entry_ref* r
 }
 
 
-/** the relation @p type from @p source to @p target, with its properties, made by the server (made again, it is the same one) */
-static status_t
+status_t
 Relate(const entry_ref& source, const entry_ref& target, const char* type, const BMessage& properties)
 {
 	BMessenger server(sen::kServerSignature);

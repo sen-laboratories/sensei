@@ -61,6 +61,7 @@
 #include "PaperTitle.h"
 #include "PaperWebPicture.h"
 #include "PaperWork.h"
+#include "PaperNotices.h"
 #include "../../common/ThumbnailUtil.h"
 
 using namespace paperboy;
@@ -131,6 +132,18 @@ OneLine(const std::string& text)
 		out.pop_back();
 	return out;
 }
+
+/** what a notice says of the work, as the first sentence of a summary; "" if there is none */
+std::string
+NoticeWarning(const work::NoticeSummary& notices)
+{
+	if (notices.status.empty())
+		return std::string();
+	const char* what = notices.status == "retracted" ? "was retracted" : notices.status == "superseded" ? "has a newer version"
+		: notices.status == "corrected" ? "was corrected" : "has an expression of concern";
+	return std::string("This work ") + what + (notices.date.empty() ? std::string() : " (" + notices.date + ")") + ". ";
+}
+
 
 /** why the services could not be asked, for people */
 std::string
@@ -1053,6 +1066,10 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		}
 	}
 
+	work::NoticeSummary notices;
+	if (fSettings.checkUpdates)
+		work::KeepNotices(fHttp, hasReference ? &reference : NULL, *file, paper, &notices);
+
 	// the abstract is a text of its own that describes the work and the file
 	const status_t kept = work::StorePaperAbstract(*file, hasReference ? &reference : NULL, paper.abstract, paper.language, overwrite);
 	if (kept != B_OK && kept != B_NOT_INITIALIZED)
@@ -1081,13 +1098,16 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	fSummaryTitle = EnrichedTitle("Paper enriched", paper);
-	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
+	if (!notices.status.empty())
+		fSummaryTitle += ": " + notices.status;
+	fSummary = NoticeWarning(notices) + "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
 		+ (paper.fromOpenAlex ? ", " + std::to_string(references.size()) + " cited works" : std::string())
 		+ (hasReference ? std::string(madeReference ? ", Reference made" : ", Reference found") : std::string())
 		+ (authors > 0 ? ", " + std::to_string(authors) + (authors == 1 ? " author" : " authors") : "")
 		+ (institutions > 0 ? " and " + std::to_string(institutions) + (institutions == 1 ? " new institution" : " new institutions") : "")
 		+ (topics > 0 ? ", " + std::to_string(topics) + (topics == 1 ? " new topic" : " new topics") : "")
 		+ (labels > 0 ? ", " + std::to_string(labels) + (labels == 1 ? " new label" : " new labels") : "")
+		+ (notices.about > 0 ? ", a notice about " + std::to_string(notices.about) + (notices.about == 1 ? " work" : " works") : "")
 		+ (renamed ? "; the file is named after the title." : ".");
 	spdlog::info("{}: {} ({})", file->name, fSummary, doiSource);
 	return B_OK;
@@ -1608,11 +1628,17 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		return status;
 	}
 	work::KeepAbstract(file, paper, overwrite);
+	work::NoticeSummary notices;
+	if (fSettings.checkUpdates)
+		work::KeepNotices(fHttp, &file, file, paper, &notices);
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
 	fSummaryTitle = EnrichedTitle("Reference enriched", paper);
-	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus) + ".";
+	if (!notices.status.empty())
+		fSummaryTitle += ": " + notices.status;
+	fSummary = NoticeWarning(notices) + "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
+		+ (notices.about > 0 ? ", a notice about " + std::to_string(notices.about) + (notices.about == 1 ? " work" : " works") : "") + ".";
 	spdlog::info("{}: {}", file.name, fSummary);
 	return B_OK;
 }

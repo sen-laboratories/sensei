@@ -68,6 +68,8 @@ struct Settings {
 	int maxAuthors = 10;
 	/** an enriched paper gets its work: the Reference that the file is a publication of (found by DOI, arXiv id or OpenAlex id, else made in the Library); the institutions that the paper comes from are then related to the Reference */
 	bool reference = true;
+	/** an enriched paper is checked for retractions, corrections and new versions (one request to Crossref per paper with a DOI) */
+	bool checkUpdates = true;
 	/** the citations of a paper get the intents and the influence that Semantic Scholar says of them (one request when the citations are worked out; no key needed) */
 	bool intents = true;
 	/** a cited work that gives no DOI or arXiv id is looked for among the files on this computer by its title, year and first author */

@@ -30,6 +30,7 @@
 #include "PaperString.h"
 #include "PaperTerms.h"
 #include "PaperTitle.h"
+#include "PaperUpdates.h"
 
 using namespace paperboy;
 
@@ -467,6 +468,64 @@ TestTitleAndApi()
 	CHECK_EQ(UnpaywallUrl("10.1038/nature14539", "me@example.org"), "https://api.unpaywall.org/v2/10.1038/nature14539?email=me%40example.org");
 	CHECK_EQ(UserAgent(""), "paperboy/0.1 (SEN Labs; sen-labs.org)");
 	CHECK_EQ(UserAgent("me@example.org"), "paperboy/0.1 (mailto:me@example.org)");
+}
+
+
+/** what later notices say of a work (the record of Crossref) */
+static void
+TestUpdates()
+{
+	CHECK_EQ(CrossrefWorkUrl("10.1016/s0140-6736(97)11096-0"), "https://api.crossref.org/works/10.1016/s0140-6736%2897%2911096-0");
+
+	UpdateRecord work;
+	CHECK(ParseCrossrefUpdates(ReadFixture("crossref-retracted.json"), &work));
+	CHECK_EQ(work.doi, "10.1016/s0140-6736(97)11096-0");
+	CHECK(work.title.find("Ileal-lymphoid-nodular") != std::string::npos);
+	CHECK(work.updates.empty());
+	CHECK(work.updatedBy.size() == 2u);
+	if (work.updatedBy.size() != 2u)
+		return;
+	CHECK_EQ(work.updatedBy[0].type, "correction");
+	CHECK_EQ(work.updatedBy[0].date, "2004-03-06");
+	CHECK_EQ(work.updatedBy[1].doi, "10.1016/s0140-6736(10)60175-4");
+	CHECK_EQ(work.updatedBy[1].type, "retraction");
+	CHECK_EQ(work.updatedBy[1].label, "Retraction");
+	CHECK_EQ(work.updatedBy[1].date, "2010-02-06");
+
+	UpdateRecord notice;
+	CHECK(ParseCrossrefUpdates(ReadFixture("crossref-notice.json"), &notice));
+	CHECK(notice.updatedBy.empty());
+	CHECK(notice.updates.size() == 1u);
+	CHECK_EQ(notice.updates[0].doi, work.doi);
+	CHECK(notice.year == 2010);
+
+	// named twice (publisher and Retraction Watch) is once; types with a dash; a record without updates
+	UpdateRecord twice;
+	CHECK(ParseCrossrefUpdates(R"({"message":{"DOI":"10.1000/work","updated-by":[{"DOI":"10.1000/notice","type":"retraction"},{"DOI":"10.1000/NOTICE","type":"retraction"},)"
+		R"({"DOI":"10.1000/concern","type":"expression-of-concern","updated":{"date-parts":[[2020]]}},{"type":"correction"}]}})", &twice));
+	CHECK(twice.updatedBy.size() == 2u);
+	if (twice.updatedBy.size() == 2u) {
+		CHECK_EQ(twice.updatedBy[1].type, "expression_of_concern");
+		CHECK_EQ(twice.updatedBy[1].date, "2020");
+	}
+	CHECK(!ParseCrossrefUpdates("Resource not found.", &twice));
+	CHECK(!ParseCrossrefUpdates(R"({"message":{}})", &twice));
+
+	CHECK(KindOf("withdrawal") == UpdateKind::kRetraction);
+	CHECK(KindOf("erratum") == UpdateKind::kRevision);
+	CHECK(KindOf("new_version") == UpdateKind::kSupersession);
+	CHECK(KindOf("something") == UpdateKind::kOther);
+	CHECK_EQ(StatusOf("partial_retraction"), "corrected");
+	CHECK_EQ(StatusOf("expression_of_concern"), "expression of concern");
+	CHECK_EQ(StatusOf("something"), "");
+	CHECK(StatusRank("retracted") > StatusRank("expression of concern"));
+	CHECK(StatusRank("expression of concern") > StatusRank("superseded"));
+	CHECK(StatusRank("superseded") > StatusRank("corrected"));
+	CHECK(StatusRank("corrected") > StatusRank(""));
+
+	Paper retracted;
+	CHECK(ParseOpenAlexWork(R"({"id":"https://openalex.org/W1","title":"x","is_retracted":true})", &retracted));
+	CHECK(retracted.retracted);
 }
 
 
@@ -1765,6 +1824,7 @@ main(int argc, char** argv)
 	TestCitedWorks();
 	TestIntents();
 	TestCrossref();
+	TestUpdates();
 	TestReferencesAsPdfsGiveThem();
 
 	std::printf("%d checks, %d failed\n", sChecks, sFailures);

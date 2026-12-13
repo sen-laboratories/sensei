@@ -164,6 +164,7 @@ ParseOpenAlexWork(const std::string& body, Paper* paper)
 		paper->date = std::to_string(paper->year);
 	paper->language = Str(work, "language");
 	paper->citedByCount = (int) Number(work, "cited_by_count", -1);
+	paper->retracted = Bool(work, "is_retracted");
 
 	const json& source = Child(Child(work, "primary_location"), "source");
 	paper->venue = Str(source, "display_name");

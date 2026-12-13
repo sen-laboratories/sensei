@@ -11,6 +11,7 @@
 #include <SupportDefs.h>
 
 class BDirectory;
+class BMessage;
 
 #include "PaperModel.h"
 
@@ -36,6 +37,9 @@ status_t MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, ent
  * ("preprint", "accepted manuscript", "version of record"), "" if it is not known.
  * @return B_OK, B_NOT_INITIALIZED if the SEN server is not running (the next enrichment relates), another error
  */
+/** the relation @p type from @p source to @p target, with its properties, made by the server (made again, it is the same one) */
+status_t Relate(const entry_ref& source, const entry_ref& target, const char* type, const BMessage& properties);
+
 /** takes away what Paperboy made of the Reference before (its authors, institutions and topics), which it makes again from what it knows now: the relations to the publications stay */
 void ForgetRelations(const entry_ref& reference);
 

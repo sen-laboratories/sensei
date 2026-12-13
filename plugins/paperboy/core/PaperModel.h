@@ -75,6 +75,7 @@ struct Paper {
 	std::string oaStatus;						///< gold, green, hybrid, bronze, diamond, closed
 	std::vector<Location> locations;			///< the best first
 	int citedByCount = -1;						///< -1: not known
+	bool retracted = false;						///< OpenAlex says that the work was retracted
 	std::vector<std::string> referencedWorks;	///< OpenAlex ids
 
 	bool fromOpenAlex = false;
