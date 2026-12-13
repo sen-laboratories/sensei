@@ -76,6 +76,40 @@ RaiseStatus(const entry_ref& file, const std::string& status)
 }
 
 
+/** The Reference @p file (a file that SEN made) gets the name @p name, with a number if that is taken. @p file is updated. */
+void
+NameReference(entry_ref* file, const std::string& name)
+{
+	BNode node(file);
+	char type[B_MIME_TYPE_LENGTH];
+	if (name.empty() || name == file->name || BNodeInfo(&node).GetType(type) != B_OK || strcasecmp(type, kReferenceType) != 0)
+		return;
+	BEntry entry(file);
+	for (int attempt = 1; attempt <= 9; attempt++) {
+		const std::string candidate = attempt == 1 ? name : name + " " + std::to_string(attempt);
+		if (candidate == file->name)
+			return;
+		const status_t status = entry.Rename(candidate.c_str(), false);
+		if (status == B_OK) {
+			entry.GetRef(file);
+			return;
+		}
+		if (status != B_FILE_EXISTS) {
+			spdlog::warn("could not rename {} to {}: {}", file->name, candidate, strerror(status));
+			return;
+		}
+	}
+}
+
+
+/** The Reference of a retraction notice is called after the work alone: the relation says that it is the retraction. Its title stays as published. */
+void
+NameAsNotice(entry_ref* file)
+{
+	NameReference(file, TruncateUtf8(PlainNoticeTitle(file->name), 120));
+}
+
+
 /**
  * A Reference of a retracted work is called "<title> (retracted)" (SEN made the file and named it after the title), its title has no mark. Other files keep their name: the
  * paper that is enriched is renamed by the rename setting. @p file is updated.
@@ -95,22 +129,7 @@ NameAsRetracted(entry_ref* file)
 			node.WriteAttrString(sen::onto::papers::attr::kTitle, &value);
 		}
 	}
-	const std::string name = RetractedName(TruncateUtf8(PlainTitle(file->name), 108));
-	if (name.empty() || name == file->name)
-		return;
-	BEntry entry(file);
-	for (int attempt = 1; attempt <= 9; attempt++) {
-		const std::string candidate = attempt == 1 ? name : name + " " + std::to_string(attempt);
-		const status_t status = entry.Rename(candidate.c_str(), false);
-		if (status == B_OK) {
-			entry.GetRef(file);
-			return;
-		}
-		if (status != B_FILE_EXISTS) {
-			spdlog::warn("could not name {} as retracted: {}", file->name, strerror(status));
-			return;
-		}
-	}
+	NameReference(file, RetractedName(TruncateUtf8(PlainTitle(file->name), 108)));
 }
 
 
@@ -215,11 +234,19 @@ KeepNotices(HttpClient& http, entry_ref* reference, const entry_ref& file, const
 			// (a publisher can give the notice the DOI of the article itself: then it is only a state)
 			if (reference == NULL || notice.doi == record.doi)
 				continue;
+			const bool retraction = KindOf(notice.type) == UpdateKind::kRetraction;
+			// (the work is named as retracted first: the notice can then have its plain title as name)
+			if (retraction)
+				RaiseStatusOfWork(reference, paper.doi, status);
 			entry_ref noticeRef;
 			const std::string title = (notice.label.empty() ? notice.type : notice.label) + ": " + paper.title;
-			if (ReferenceFor(http, file, notice.doi, title, notice.date, &noticeRef) == B_OK)
+			if (ReferenceFor(http, file, notice.doi, title, notice.date, &noticeRef) == B_OK) {
+				if (retraction)
+					NameAsNotice(&noticeRef);
 				RelateNotice(noticeRef, *reference, notice);
+			}
 		}
+		bool retracts = false;
 		for (const Notice& update : record.updates) {
 			const std::string status = StatusOf(update.type);
 			if (reference == NULL || status.empty() || update.doi == record.doi)
@@ -229,8 +256,11 @@ KeepNotices(HttpClient& http, entry_ref* reference, const entry_ref& file, const
 				continue;
 			RelateNotice(*reference, target, update);
 			RaiseStatusOfWork(&target, update.doi, status);
+			retracts = retracts || KindOf(update.type) == UpdateKind::kRetraction;
 			summary->about++;
 		}
+		if (retracts)
+			NameAsNotice(reference);
 	}
 
 	if (summary->status.empty())

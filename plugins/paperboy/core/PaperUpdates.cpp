@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <set>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -334,6 +335,44 @@ RetractedName(const std::string& title)
 {
 	const std::string plain = PlainTitle(title);
 	return plain.empty() ? plain : plain + " (retracted)";
+}
+
+
+std::string
+PlainNoticeTitle(const std::string& title)
+{
+	// longest first; "notice to" needs no colon, the others do (or a dash)
+	static const char* const kHeads[] = {"notice of retraction", "retraction notice to", "retraction note to", "retraction statement", "retraction notice",
+		"retraction note", "retraction to", "retraction of", "retraction", "retracted article", "retracted"};
+	const std::string lower = Lowered(title);
+	const size_t start = SkipBlanks(title, 0);
+	for (const char* head : kHeads) {
+		const size_t length = std::char_traits<char>::length(head);
+		if (lower.compare(start, length, head) != 0)
+			continue;
+		size_t at = SkipBlanks(title, start + length);
+		const bool blank = at > start + length;
+		if (at < title.size() && title[at] == ':')
+			at++;
+		else if (blank && at + 1 < title.size() && title[at] == '-' && std::isspace(static_cast<unsigned char>(title[at + 1])))
+			at++;
+		else if (title.compare(at, 3, "\xE2\x80\x93") == 0 || title.compare(at, 3, "\xE2\x80\x94") == 0)
+			at += 3;
+		else if (!(blank && std::string(head) == "retraction notice to"))
+			continue;
+		std::string rest = title.substr(SkipBlanks(title, at));
+		// ("Retraction notice to “A study” [Journal 5 (2010) 1-2]": the quoted title)
+		for (const auto& quote : {std::pair<const char*, const char*>{"\"", "\""}, {"\xE2\x80\x9C", "\xE2\x80\x9D"}}) {
+			const size_t open = std::char_traits<char>::length(quote.first);
+			const size_t close = rest.rfind(quote.second);
+			if (rest.compare(0, open, quote.first) == 0 && close != std::string::npos && close >= open) {
+				rest = rest.substr(open, close - open);
+				break;
+			}
+		}
+		return rest.empty() ? title : PlainTitle(rest);
+	}
+	return title;
 }
 
 

@@ -545,6 +545,12 @@ TestUpdates()
 		CHECK_EQ(RetractedName(marked), "A study (retracted)");
 	}
 	// ("Retracted:" is also how notices are named: stripped only where the work is known to be retracted)
+	for (const char* notice : {"Retraction: A study", "Retraction\xE2\x80\x94" "A study", "Retraction - A study", "RETRACTION: A study", "Retraction Note: A study",
+			"Retraction notice: A study", "Notice of Retraction: A study", "Retraction notice to \"A study\" [Journal 5 (2010) 1-2]",
+			"Retraction notice to \xE2\x80\x9C" "A study\xE2\x80\x9D", "Retraction of: A study", "Retracted: A study", "Retraction: RETRACTED: A study"})
+		CHECK_EQ(PlainNoticeTitle(notice), "A study");
+	for (const char* title : {"Retraction of an interpretation", "Retraction watch and the record", "A study", "Retraction:", "Correction: A study", "Retractions: a survey"})
+		CHECK_EQ(PlainNoticeTitle(title), title);
 	CHECK(!SaysRetracted("Retracted: A study"));
 	CHECK_EQ(PlainTitle("Retracted: A study"), "A study");
 	for (const char* plain : {"Retracted science and the citation index", "Retracted articles: a survey", "Retracted-article analysis", "Retraction: A study",

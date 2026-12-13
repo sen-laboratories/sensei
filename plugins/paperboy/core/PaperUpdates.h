@@ -74,6 +74,12 @@ std::string PlainTitle(const std::string& title);
 /** What a retracted work is called where its title names it (file, menu): "<title> (retracted)". The title itself (dc:title) is kept without: bibo:status says it. */
 std::string RetractedName(const std::string& title);
 
+/**
+ * What the file of a retraction notice is called: its title without the words that announce the retraction ("Retraction:", "Retraction Note:", "Notice of Retraction:",
+ * "Retraction notice to", "Retracted:"), as the relation to the work says that already. A title that only begins with the word ("Retraction of an interpretation") stays.
+ */
+std::string PlainNoticeTitle(const std::string& title);
+
 /** A paper that is retracted (as a source says, or the mark in its title) gets `retracted` and the title without the mark. */
 void UnmarkTitle(Paper* paper);
 
