@@ -52,6 +52,7 @@ struct Reference {
 	std::string doi;
 	std::string title;
 	int year = 0;
+	bool retracted = false;
 };
 
 struct Paper {

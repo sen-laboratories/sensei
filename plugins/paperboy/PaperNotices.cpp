@@ -7,8 +7,10 @@
 
 #include <ctime>
 
+#include <Entry.h>
 #include <Message.h>
 #include <Node.h>
+#include <NodeInfo.h>
 #include <String.h>
 #include <TypeConstants.h>
 
@@ -18,7 +20,9 @@
 #include "PaperDate.h"
 #include "PaperDoi.h"
 #include "PaperHttp.h"
+#include "PaperKeys.h"
 #include "PaperStore.h"
+#include "PaperString.h"
 #include "PaperUpdates.h"
 #include "PaperWork.h"
 
@@ -72,15 +76,41 @@ RaiseStatus(const entry_ref& file, const std::string& status)
 }
 
 
-/** the state of a work, on its Reference and on the files that publish it */
+/**
+ * A Reference of a retracted work is called "<title> (retracted)" (SEN made the file and named it after the title), its title has no mark. Other files keep their name: the
+ * paper that is enriched is renamed by the rename setting. @p file is updated.
+ */
 void
-RaiseStatusOfWork(const entry_ref& reference, const std::string& doi, const std::string& status)
+NameAsRetracted(entry_ref* file)
 {
-	if (status.empty())
+	BNode node(file);
+	char type[B_MIME_TYPE_LENGTH];
+	if (BNodeInfo(&node).GetType(type) != B_OK || strcasecmp(type, kReferenceType) != 0)
 		return;
-	RaiseStatus(reference, status);
-	for (const entry_ref& publication : store::FindPublications(doi, "", reference))
-		RaiseStatus(publication, status);
+	BString title;
+	if (node.ReadAttrString(sen::onto::papers::attr::kTitle, &title) == B_OK) {
+		const std::string plain = PlainTitle(title.String());
+		if (plain != title.String()) {
+			const BString value(plain.c_str());
+			node.WriteAttrString(sen::onto::papers::attr::kTitle, &value);
+		}
+	}
+	const std::string name = RetractedName(TruncateUtf8(PlainTitle(file->name), 108));
+	if (name.empty() || name == file->name)
+		return;
+	BEntry entry(file);
+	for (int attempt = 1; attempt <= 9; attempt++) {
+		const std::string candidate = attempt == 1 ? name : name + " " + std::to_string(attempt);
+		const status_t status = entry.Rename(candidate.c_str(), false);
+		if (status == B_OK) {
+			entry.GetRef(file);
+			return;
+		}
+		if (status != B_FILE_EXISTS) {
+			spdlog::warn("could not name {} as retracted: {}", file->name, strerror(status));
+			return;
+		}
+	}
 }
 
 
@@ -101,8 +131,13 @@ ReferenceFor(HttpClient& http, const entry_ref& context, const std::string& doi,
 		paper.year = record.year;
 		paper.venue = record.venue;
 	}
+	// (a publisher's mark in the title says it even before the notice is read)
+	UnmarkTitle(&paper);
 	bool created = false;
-	return MakeWork(context, paper, false, reference, &created);
+	const status_t result = MakeWork(context, paper, false, reference, &created);
+	if (result == B_OK && paper.retracted)
+		RaiseStatusOfWork(reference, doi, "retracted");
+	return result;
 }
 
 
@@ -151,7 +186,20 @@ Take(NoticeSummary* summary, const std::string& status, const std::string& date)
 
 
 void
-KeepNotices(HttpClient& http, const entry_ref* reference, const entry_ref& file, const Paper& paper, NoticeSummary* summary)
+RaiseStatusOfWork(entry_ref* reference, const std::string& doi, const std::string& status)
+{
+	if (status.empty())
+		return;
+	RaiseStatus(*reference, status);
+	if (status == "retracted")
+		NameAsRetracted(reference);
+	for (const entry_ref& publication : store::FindPublications(doi, "", *reference))
+		RaiseStatus(publication, status);
+}
+
+
+void
+KeepNotices(HttpClient& http, entry_ref* reference, const entry_ref& file, const Paper& paper, NoticeSummary* summary)
 {
 	*summary = NoticeSummary();
 	if (paper.retracted)
@@ -180,7 +228,7 @@ KeepNotices(HttpClient& http, const entry_ref* reference, const entry_ref& file,
 			if (ReferenceFor(http, file, update.doi, update.doi, "", &target) != B_OK)
 				continue;
 			RelateNotice(*reference, target, update);
-			RaiseStatusOfWork(target, update.doi, status);
+			RaiseStatusOfWork(&target, update.doi, status);
 			summary->about++;
 		}
 	}
@@ -190,7 +238,7 @@ KeepNotices(HttpClient& http, const entry_ref* reference, const entry_ref& file,
 	spdlog::info("{}: {} ({})", file.name, summary->status, summary->date);
 	RaiseStatus(file, summary->status);
 	if (reference != NULL)
-		RaiseStatusOfWork(*reference, paper.doi, summary->status);
+		RaiseStatusOfWork(reference, paper.doi, summary->status);
 }
 
 }	// namespace work

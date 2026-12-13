@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "PaperCitations.h"
+
 namespace paperboy {
 
 /** what a notice does to a work */
@@ -53,5 +55,26 @@ std::string StatusOf(const std::string& type);
 
 /** How much a state says, for the one that a work shows if several notices are about it: retracted before a concern before superseded before corrected; 0 for none. */
 int StatusRank(const std::string& status);
+
+/** The DOIs that the cited works can be asked about: their own, else the one of arXiv; each once, none that a filter of OpenAlex cannot take. */
+std::vector<std::string> DoisToCheck(const std::vector<CitedWork>& works);
+
+/** Marks the works whose DOI is one of @p retracted. @return how many of the works are retracted (also those that were marked before) */
+size_t MarkRetracted(const std::vector<std::string>& retracted, std::vector<CitedWork>* works);
+
+/**
+ * Whether the publisher marks the title as that of a retracted work: "RETRACTED:", "RETRACTED ARTICLE:" (also with a dash), "[Retracted]", "(Retracted)" before or after it.
+ * "Retracted: …" alone is not such a mark: publishers name their notices so as well.
+ */
+bool SaysRetracted(const std::string& title);
+
+/** The title without any mark of a retraction: those above, a "Retracted:" before it, and the "(retracted)" of RetractedName(). For works that are known to be retracted. */
+std::string PlainTitle(const std::string& title);
+
+/** What a retracted work is called where its title names it (file, menu): "<title> (retracted)". The title itself (dc:title) is kept without: bibo:status says it. */
+std::string RetractedName(const std::string& title);
+
+/** A paper that is retracted (as a source says, or the mark in its title) gets `retracted` and the title without the mark. */
+void UnmarkTitle(Paper* paper);
 
 }	// namespace paperboy

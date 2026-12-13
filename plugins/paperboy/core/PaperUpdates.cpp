@@ -6,7 +6,9 @@
 #include "PaperUpdates.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <set>
 
 #include <nlohmann/json.hpp>
 
@@ -89,6 +91,107 @@ Notices(const json& message, const char* key)
 	return notices;
 }
 
+std::string
+Lowered(std::string text)
+{
+	for (char& c : text)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	return text;
+}
+
+/** what can follow "retracted" in a mark, longest first */
+const char* const kMarkedKinds[] = {" book chapter", " article", " chapter", " paper", " publication", " review"};
+
+/** the length of "retracted[ article]" at @p at of the lowered text, 0 if it is not there */
+size_t
+MarkWords(const std::string& lower, size_t at)
+{
+	if (lower.compare(at, 9, "retracted") != 0)
+		return 0;
+	for (const char* kind : kMarkedKinds) {
+		const size_t length = std::char_traits<char>::length(kind);
+		if (lower.compare(at + 9, length, kind) == 0)
+			return 9 + length;
+	}
+	return 9;
+}
+
+size_t
+SkipBlanks(const std::string& text, size_t at)
+{
+	while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])))
+		at++;
+	return at;
+}
+
+/**
+ * The mark before a title: how many bytes it takes (0 without one), @p certain whether it can only mean that the work is retracted (brackets, or capitals).
+ */
+size_t
+LeadingMark(const std::string& title, bool* certain)
+{
+	const std::string lower = Lowered(title);
+	const size_t start = SkipBlanks(title, 0);
+	const bool bracketed = start < title.size() && (title[start] == '[' || title[start] == '(');
+	const size_t word = bracketed ? start + 1 : start;
+	const size_t length = MarkWords(lower, word);
+	if (length == 0)
+		return 0;
+	size_t at = SkipBlanks(title, word + length);
+	if (bracketed) {
+		if (at >= title.size() || title[at] != (title[start] == '[' ? ']' : ')'))
+			return 0;
+		at = SkipBlanks(title, at + 1);
+		// ("[Retracted]: title", "[Retracted] - title")
+		if (at < title.size() && (title[at] == ':' || title[at] == '-'))
+			at++;
+		*certain = true;
+	} else {
+		// a colon, a dash with blanks or a long dash: without one the word begins the title ("Retracted science and its citations")
+		if (at < title.size() && title[at] == ':')
+			at++;
+		else if (at > word + length && at + 1 < title.size() && title[at] == '-' && std::isspace(static_cast<unsigned char>(title[at + 1])))
+			at++;
+		else if (title.compare(at, 3, "\xE2\x80\x93") == 0 || title.compare(at, 3, "\xE2\x80\x94") == 0)
+			at += 3;
+		else
+			return 0;
+		*certain = title.compare(word, 9, "RETRACTED") == 0;
+	}
+	at = SkipBlanks(title, at);
+	return at < title.size() ? at : 0;
+}
+
+/** The mark after a title, "(retracted)" or "[retracted article]": where it begins, npos without one. */
+size_t
+TrailingMark(const std::string& title)
+{
+	size_t end = title.size();
+	while (end > 0 && (std::isspace(static_cast<unsigned char>(title[end - 1])) || title[end - 1] == '.'))
+		end--;
+	if (end == 0 || (title[end - 1] != ')' && title[end - 1] != ']'))
+		return std::string::npos;
+	const size_t open = title.rfind(title[end - 1] == ')' ? '(' : '[', end - 1);
+	if (open == std::string::npos || open == 0)
+		return std::string::npos;
+	const size_t length = MarkWords(Lowered(title), open + 1);
+	if (length == 0 || open + 1 + length != end - 1)
+		return std::string::npos;
+	size_t at = open;
+	while (at > 0 && std::isspace(static_cast<unsigned char>(title[at - 1])))
+		at--;
+	return at > 0 ? at : std::string::npos;
+}
+
+/** the DOI that a cited work is asked about, "" without one */
+std::string
+DoiOf(const CitedWork& work)
+{
+	if (!work.entry.doi.empty())
+		return NormalizeDoi(work.entry.doi);
+	return work.entry.arxivId.empty() ? std::string() : NormalizeDoi(ArxivDoi(work.entry.arxivId));
+}
+
 }	// namespace
 
 
@@ -161,6 +264,86 @@ StatusRank(const std::string& status)
 	if (status == "superseded")
 		return 2;
 	return status == "corrected" ? 1 : 0;
+}
+
+}	// namespace paperboy
+
+namespace paperboy {
+
+std::vector<std::string>
+DoisToCheck(const std::vector<CitedWork>& works)
+{
+	std::vector<std::string> dois;
+	std::set<std::string> seen;
+	for (const CitedWork& work : works) {
+		const std::string doi = DoiOf(work);
+		// (a comma or a bar separates the values of a filter)
+		if (!doi.empty() && doi.find_first_of(",|") == std::string::npos && seen.insert(doi).second)
+			dois.push_back(doi);
+	}
+	return dois;
+}
+
+
+size_t
+MarkRetracted(const std::vector<std::string>& retracted, std::vector<CitedWork>* works)
+{
+	const std::set<std::string> dois(retracted.begin(), retracted.end());
+	size_t count = 0;
+	for (CitedWork& work : *works) {
+		if (!work.retracted && dois.count(DoiOf(work)) > 0 && !DoiOf(work).empty())
+			work.retracted = true;
+		if (work.retracted)
+			count++;
+	}
+	return count;
+}
+
+
+bool
+SaysRetracted(const std::string& title)
+{
+	bool certain = false;
+	if (LeadingMark(title, &certain) > 0 && certain)
+		return true;
+	return TrailingMark(title) != std::string::npos;
+}
+
+
+std::string
+PlainTitle(const std::string& title)
+{
+	std::string plain = title;
+	for (;;) {
+		bool certain = false;
+		const size_t lead = LeadingMark(plain, &certain);
+		if (lead > 0) {
+			plain.erase(0, lead);
+			continue;
+		}
+		const size_t trail = TrailingMark(plain);
+		if (trail == std::string::npos)
+			return plain;
+		plain.erase(trail);
+	}
+}
+
+
+std::string
+RetractedName(const std::string& title)
+{
+	const std::string plain = PlainTitle(title);
+	return plain.empty() ? plain : plain + " (retracted)";
+}
+
+
+void
+UnmarkTitle(Paper* paper)
+{
+	if (!paper->retracted && !SaysRetracted(paper->title))
+		return;
+	paper->retracted = true;
+	paper->title = PlainTitle(paper->title);
 }
 
 }	// namespace paperboy

@@ -62,7 +62,7 @@ const Field kFields[] = {
 	{"thumbnail_size", kText, "Size of the thumbnail", "The longer side of the picture. Sheets that show behind the title page say how long the document is. A thumbnail that is there is made again with Replace what the file already has."},
 	// Entries made for a paper
 	{"reference", kBool, "Make the Reference of a paper", "The work that the file is a publication of (an entity in the Library); the institutions of the paper are related to it."},
-	{"check_updates", kBool, "Check for retractions and corrections", "Crossref, with the findings of Retraction Watch, is asked about the DOI of the paper. A notice becomes a Reference that is related to the work."},
+	{"check_updates", kBool, "Check for retractions and corrections", "Crossref, with the findings of Retraction Watch, is asked about the DOI of the paper; a notice becomes a Reference related to the work. Cited works that were retracted are marked (OpenAlex)."},
 	{"authors", kText, "Authors become people", "The authors of an enriched paper are made files next to it, with the Authorship relation."},
 	{"affiliations", kBool, "Institutions of the authors", "The institutions that the paper and ORCID name for an author become institution files, and the person is affiliated with them (only those with a ROR id)."},
 	{"topics", kBool, "Topics and labels", "The classification of a paper (topics, categories) becomes Topic entities, its keywords Label entities; the paper and its Reference are associated with them."},

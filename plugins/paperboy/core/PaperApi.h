@@ -39,6 +39,9 @@ std::string OpenAlexSearchUrl(const std::string& title, const OpenAlexAccess& ac
 /** @brief The works with these ids (`W123`) in one request, with their id, DOI, title and year; at most kBatchSize ids. */
 std::string OpenAlexBatchUrl(const std::vector<std::string>& ids, const OpenAlexAccess& access);
 
+/** Which of these DOIs (at most kBatchSize, none with a comma or a bar) are of retracted works, answered as a list of works with id and DOI. */
+std::string OpenAlexRetractedUrl(const std::vector<std::string>& dois, const OpenAlexAccess& access);
+
 /** OpenAlex takes at most 100 values in an OR filter; 50 keep the answer small. */
 inline constexpr size_t kBatchSize = 50;
 

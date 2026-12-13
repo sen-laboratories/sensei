@@ -32,7 +32,10 @@ struct NoticeSummary {
  * @param reference the Reference of the work, NULL without one (only the state is kept then, on @p file)
  * @param file the file that was enriched: the paper, or the Reference itself
  */
-void KeepNotices(HttpClient& http, const entry_ref* reference, const entry_ref& file, const Paper& paper, NoticeSummary* summary);
+void KeepNotices(HttpClient& http, entry_ref* reference, const entry_ref& file, const Paper& paper, NoticeSummary* summary);
+
+/** The state of the work of @p reference (an entity, or a file) with the DOI: on it and on the files that publish it; only raised. */
+void RaiseStatusOfWork(entry_ref* reference, const std::string& doi, const std::string& status);
 
 }	// namespace work
 }	// namespace paperboy

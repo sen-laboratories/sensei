@@ -69,6 +69,7 @@ inline constexpr char kRefId[]         = "id";
 inline constexpr char kRefDoi[]        = "doi";
 inline constexpr char kRefTitle[]      = "title";
 inline constexpr char kRefYear[]       = "year";
+inline constexpr char kRefRetracted[]  = "retracted";		///< bool, only for a retracted work
 }
 
 /** Values of key::kStatus. */

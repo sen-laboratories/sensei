@@ -380,8 +380,9 @@ App::RefsReceived(BMessage* message)
 
 
 void
-App::_OpenCited(const entry_ref& target, int32 page)
+App::_OpenCited(const entry_ref& cited, int32 page)
 {
+	entry_ref target = cited;		// (a Reference gets a new name if it turns out to be retracted)
 	// a Reference is opened in the publication of the work that is at hand, at the place that the citation names; without one an open access copy is fetched, and a work that is a page on the
 	// web is opened there. Else, and for any other target, it is opened as a double click would
 	if (paperboy::store::IsReference(target)) {
@@ -391,7 +392,7 @@ App::_OpenCited(const entry_ref& target, int32 page)
 			sensei::NotifyStarted("SEN Paperboy", "Looking for the cited paper", target.name);
 		entry_ref file;
 		std::string address;
-		const status_t status = _Service()->FetchPublication(target, &file, &address);
+		const status_t status = _Service()->FetchPublication(&target, &file, &address);
 		if (fNotify)
 			_Notify(status == B_OK && address.empty() ? file : target, status, _Service()->SummaryTitle(), _Service()->Summary());
 		else

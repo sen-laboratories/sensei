@@ -5,6 +5,8 @@
 
 #include "PaperName.h"
 
+#include "PaperUpdates.h"
+
 #include <cctype>
 
 namespace paperboy {
@@ -116,7 +118,12 @@ BuildFileName(const std::string& pattern, const Paper& paper, const std::string&
 	std::string name = pattern.empty() ? kDefaultNamePattern : pattern;
 	ReplaceAll(&name, "{year}", year);
 	ReplaceAll(&name, "{first_author}", author);
-	ReplaceAll(&name, "{title}", SanitizeForFileName(paper.title, 100, underscores));
+	// a retracted work is "<title> (retracted)": the title is cut so that the mark stays
+	const std::string mark = underscores ? "_(retracted)" : " (retracted)";
+	const std::string title = paper.retracted && !paper.title.empty()
+		? SanitizeForFileName(PlainTitle(paper.title), 100 - mark.size(), underscores) + mark
+		: SanitizeForFileName(paper.title, 100, underscores);
+	ReplaceAll(&name, "{title}", title);
 	ReplaceAll(&name, "{doi}", SanitizeForFileName(doi, 80, true));
 
 	// an empty token leaves a gap: "2015__Deep learning" -> "2015_Deep learning"
