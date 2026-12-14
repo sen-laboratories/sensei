@@ -12,7 +12,7 @@ namespace paperboy {
 namespace {
 
 const char* const kOpenAlex = "https://api.openalex.org/works";
-const char* const kSelectList = "id,doi,title,publication_year";
+const char* const kSelectList = "id,doi,title,publication_year,is_retracted";
 
 std::string
 WithAccess(std::string url, const OpenAlexAccess& access)
@@ -69,6 +69,17 @@ OpenAlexSearchUrl(const std::string& title, const OpenAlexAccess& access)
 	for (char c : title)
 		clean += (c == ',' || c == '|' || c == ':' || c == '\n' || c == '\r') ? ' ' : c;
 	return WithAccess(std::string(kOpenAlex) + "?search=" + UrlEncode(clean) + "&per-page=5&select=" + kSelectList, access);
+}
+
+
+std::string
+OpenAlexRetractedUrl(const std::vector<std::string>& dois, const OpenAlexAccess& access)
+{
+	std::string filter;
+	for (const std::string& doi : dois)
+		filter += (filter.empty() ? "" : "|") + doi;
+	return WithAccess(std::string(kOpenAlex) + "?filter=doi:" + UrlEncode(filter) + ",is_retracted:true&per-page=" + std::to_string(dois.size())
+		+ "&select=id,doi", access);
 }
 
 

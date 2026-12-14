@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "PaperUpdates.h"
 #include "PaperAbstract.h"
 #include "PaperDoi.h"
 #include "PaperString.h"
@@ -164,6 +165,8 @@ ParseOpenAlexWork(const std::string& body, Paper* paper)
 		paper->date = std::to_string(paper->year);
 	paper->language = Str(work, "language");
 	paper->citedByCount = (int) Number(work, "cited_by_count", -1);
+	paper->retracted = Bool(work, "is_retracted");
+	UnmarkTitle(paper);
 
 	const json& source = Child(Child(work, "primary_location"), "source");
 	paper->venue = Str(source, "display_name");
@@ -318,6 +321,9 @@ ParseOpenAlexList(const std::string& body)
 		if (reference.title.empty())
 			reference.title = Str(work, "display_name");
 		reference.year = (int) Number(work, "publication_year", 0);
+		reference.retracted = Bool(work, "is_retracted") || SaysRetracted(reference.title);
+		if (reference.retracted)
+			reference.title = PlainTitle(reference.title);
 		if (!reference.openAlexId.empty())
 			references.push_back(reference);
 	}

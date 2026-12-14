@@ -154,6 +154,8 @@ StateMessage(const char* status, const char* doiSource, const std::string& openA
 		reference.AddString(key::kRefDoi, references[i].doi.c_str());
 		reference.AddString(key::kRefTitle, references[i].title.c_str());
 		reference.AddInt32(key::kRefYear, references[i].year);
+		if (references[i].retracted)
+			reference.AddBool(key::kRefRetracted, true);
 		state.AddMessage(key::kReference, &reference);
 	}
 	return state;
@@ -204,6 +206,7 @@ StoredReferences(BNode& node, std::vector<Reference>* references)
 		reference.doi = entry.GetString(key::kRefDoi, "");
 		reference.title = entry.GetString(key::kRefTitle, "");
 		reference.year = entry.GetInt32(key::kRefYear, 0);
+		reference.retracted = entry.GetBool(key::kRefRetracted, false);
 		references->push_back(reference);
 	}
 	return true;

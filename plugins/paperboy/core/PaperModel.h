@@ -52,6 +52,7 @@ struct Reference {
 	std::string doi;
 	std::string title;
 	int year = 0;
+	bool retracted = false;
 };
 
 struct Paper {
@@ -75,6 +76,7 @@ struct Paper {
 	std::string oaStatus;						///< gold, green, hybrid, bronze, diamond, closed
 	std::vector<Location> locations;			///< the best first
 	int citedByCount = -1;						///< -1: not known
+	bool retracted = false;						///< OpenAlex says that the work was retracted
 	std::vector<std::string> referencedWorks;	///< OpenAlex ids
 
 	bool fromOpenAlex = false;

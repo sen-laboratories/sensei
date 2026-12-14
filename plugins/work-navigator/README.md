@@ -5,7 +5,7 @@
 **HASHI** (*Hybrid Adaptation & Semantic Hyperlink Integrator*) links works of different media: a movie and the novel or the play that it is based on. The icon shows the transformation of
 one work into another as the masks of the Noh theatre, one face in different roles, joined by a link. (Hashi, 橋, is also Japanese for a bridge between two sides.)
 
-It is the navigator of the relation **Adaptation** (core ontology; label *based on*, from the other end *adapted as*; `schema:isBasedOn`, BIBFRAME `bf:hasDerivative`, Wikidata *based on*, P144).
+It is the navigator of the relation **Adaptation** (ontology *Creative work*; label *based on*, from the other end *adapted as*; `schema:isBasedOn`, BIBFRAME `bf:hasDerivative`, Wikidata *based on*, P144).
 
 ## How a work is found
 

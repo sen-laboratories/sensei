@@ -30,6 +30,7 @@
 #include "PaperString.h"
 #include "PaperTerms.h"
 #include "PaperTitle.h"
+#include "PaperUpdates.h"
 
 using namespace paperboy;
 
@@ -454,19 +455,127 @@ TestTitleAndApi()
 	CHECK_EQ(OpenAlexWorkByIdUrl("W4312206005", {}), "https://api.openalex.org/works/W4312206005");
 	CHECK_EQ(OpenAlexWorkByIdUrl("W1", {"me@example.org", ""}), "https://api.openalex.org/works/W1?mailto=me%40example.org");
 	CHECK_EQ(OpenAlexSearchUrl("Deep, learning | a: review", {}),
-		"https://api.openalex.org/works?search=Deep%20%20learning%20%20%20a%20%20review&per-page=5&select=id,doi,title,publication_year");
+		"https://api.openalex.org/works?search=Deep%20%20learning%20%20%20a%20%20review&per-page=5&select=id,doi,title,publication_year,is_retracted");
 	CHECK_EQ(OpenAlexBatchUrl({"W1", "W2"}, {}),
-		"https://api.openalex.org/works?filter=openalex:W1%7CW2&per-page=2&select=id,doi,title,publication_year");
+		"https://api.openalex.org/works?filter=openalex:W1%7CW2&per-page=2&select=id,doi,title,publication_year,is_retracted");
 	std::vector<std::string> many;
 	for (int i = 0; i < 80; i++)
 		many.push_back("W" + std::to_string(i));
 	CHECK(OpenAlexBatchUrl(many, {}).find("per-page=50") != std::string::npos);
 	CHECK_EQ(OpenAlexWorkUrl("10.1/abc", {"me@example.org", "k3y"}),
 		"https://api.openalex.org/works/https://doi.org/10.1/abc?mailto=me%40example.org&api_key=k3y");
-	CHECK_EQ(OpenAlexSearchUrl("x", {"", "k3y"}), "https://api.openalex.org/works?search=x&per-page=5&select=id,doi,title,publication_year&api_key=k3y");
+	CHECK_EQ(OpenAlexSearchUrl("x", {"", "k3y"}), "https://api.openalex.org/works?search=x&per-page=5&select=id,doi,title,publication_year,is_retracted&api_key=k3y");
 	CHECK_EQ(UnpaywallUrl("10.1038/nature14539", "me@example.org"), "https://api.unpaywall.org/v2/10.1038/nature14539?email=me%40example.org");
 	CHECK_EQ(UserAgent(""), "paperboy/0.1 (SEN Labs; sen-labs.org)");
 	CHECK_EQ(UserAgent("me@example.org"), "paperboy/0.1 (mailto:me@example.org)");
+}
+
+
+/** what later notices say of a work (the record of Crossref) */
+static void
+TestUpdates()
+{
+	CHECK_EQ(CrossrefWorkUrl("10.1016/s0140-6736(97)11096-0"), "https://api.crossref.org/works/10.1016/s0140-6736%2897%2911096-0");
+
+	UpdateRecord work;
+	CHECK(ParseCrossrefUpdates(ReadFixture("crossref-retracted.json"), &work));
+	CHECK_EQ(work.doi, "10.1016/s0140-6736(97)11096-0");
+	CHECK(work.title.find("Ileal-lymphoid-nodular") != std::string::npos);
+	CHECK(work.updates.empty());
+	CHECK(work.updatedBy.size() == 2u);
+	if (work.updatedBy.size() != 2u)
+		return;
+	CHECK_EQ(work.updatedBy[0].type, "correction");
+	CHECK_EQ(work.updatedBy[0].date, "2004-03-06");
+	CHECK_EQ(work.updatedBy[1].doi, "10.1016/s0140-6736(10)60175-4");
+	CHECK_EQ(work.updatedBy[1].type, "retraction");
+	CHECK_EQ(work.updatedBy[1].label, "Retraction");
+	CHECK_EQ(work.updatedBy[1].date, "2010-02-06");
+
+	UpdateRecord notice;
+	CHECK(ParseCrossrefUpdates(ReadFixture("crossref-notice.json"), &notice));
+	CHECK(notice.updatedBy.empty());
+	CHECK(notice.updates.size() == 1u);
+	CHECK_EQ(notice.updates[0].doi, work.doi);
+	CHECK(notice.year == 2010);
+
+	// named twice (publisher and Retraction Watch) is once; types with a dash; a record without updates
+	UpdateRecord twice;
+	CHECK(ParseCrossrefUpdates(R"({"message":{"DOI":"10.1000/work","updated-by":[{"DOI":"10.1000/notice","type":"retraction"},{"DOI":"10.1000/NOTICE","type":"retraction"},)"
+		R"({"DOI":"10.1000/concern","type":"expression-of-concern","updated":{"date-parts":[[2020]]}},{"type":"correction"}]}})", &twice));
+	CHECK(twice.updatedBy.size() == 2u);
+	if (twice.updatedBy.size() == 2u) {
+		CHECK_EQ(twice.updatedBy[1].type, "expression_of_concern");
+		CHECK_EQ(twice.updatedBy[1].date, "2020");
+	}
+	CHECK(!ParseCrossrefUpdates("Resource not found.", &twice));
+	CHECK(!ParseCrossrefUpdates(R"({"message":{}})", &twice));
+
+	CHECK(KindOf("withdrawal") == UpdateKind::kRetraction);
+	CHECK(KindOf("erratum") == UpdateKind::kRevision);
+	CHECK(KindOf("new_version") == UpdateKind::kSupersession);
+	CHECK(KindOf("something") == UpdateKind::kOther);
+	CHECK_EQ(StatusOf("partial_retraction"), "corrected");
+	CHECK_EQ(StatusOf("expression_of_concern"), "expression of concern");
+	CHECK_EQ(StatusOf("something"), "");
+	CHECK(StatusRank("retracted") > StatusRank("expression of concern"));
+	CHECK(StatusRank("expression of concern") > StatusRank("superseded"));
+	CHECK(StatusRank("superseded") > StatusRank("corrected"));
+	CHECK(StatusRank("corrected") > StatusRank(""));
+
+	// the cited works: which can be asked about, and how the retracted ones are marked
+	std::vector<CitedWork> cited(5);
+	cited[0].entry.doi = "10.1000/bad-work";
+	cited[1].entry.arxivId = "1706.03762";
+	cited[2].entry.title = "no identifier";
+	cited[3].entry.doi = "10.1000/bad-work";
+	cited[4].entry.doi = "10.1000/a,b";
+	const std::vector<std::string> dois = DoisToCheck(cited);
+	CHECK(dois.size() == 2u);
+	CHECK_EQ(dois.size() == 2u ? dois[1] : std::string(), "10.48550/arxiv.1706.03762");
+	CHECK_EQ(OpenAlexRetractedUrl({"10.1000/a", "10.1000/b"}, {}),
+		"https://api.openalex.org/works?filter=doi:10.1000%2Fa%7C10.1000%2Fb,is_retracted:true&per-page=2&select=id,doi");
+	CHECK(MarkRetracted({"10.1000/bad-work"}, &cited) == 2u);
+	CHECK(cited[0].retracted && cited[3].retracted && !cited[1].retracted && !cited[2].retracted);
+	// the marks of publishers in titles
+	for (const char* marked : {"RETRACTED: A study", "RETRACTED ARTICLE: A study", "RETRACTED CHAPTER: A study", "RETRACTED - A study", "RETRACTED\xE2\x80\x94" "A study",
+			"[Retracted] A study", "[RETRACTED ARTICLE] A study", "(Retracted) A study", "[Retracted]: A study", "A study (Retracted)", "A study [retracted article]", "A study (retracted)"}) {
+		CHECK(SaysRetracted(marked));
+		CHECK_EQ(PlainTitle(marked), "A study");
+		CHECK_EQ(RetractedName(marked), "A study (retracted)");
+	}
+	// ("Retracted:" is also how notices are named: stripped only where the work is known to be retracted)
+	for (const char* notice : {"Retraction: A study", "Retraction\xE2\x80\x94" "A study", "Retraction - A study", "RETRACTION: A study", "Retraction Note: A study",
+			"Retraction notice: A study", "Notice of Retraction: A study", "Retraction notice to \"A study\" [Journal 5 (2010) 1-2]",
+			"Retraction notice to \xE2\x80\x9C" "A study\xE2\x80\x9D", "Retraction of: A study", "Retracted: A study", "Retraction: RETRACTED: A study"})
+		CHECK_EQ(PlainNoticeTitle(notice), "A study");
+	for (const char* title : {"Retraction of an interpretation", "Retraction watch and the record", "A study", "Retraction:", "Correction: A study", "Retractions: a survey"})
+		CHECK_EQ(PlainNoticeTitle(title), title);
+	CHECK(!SaysRetracted("Retracted: A study"));
+	CHECK_EQ(PlainTitle("Retracted: A study"), "A study");
+	for (const char* plain : {"Retracted science and the citation index", "Retracted articles: a survey", "Retracted-article analysis", "Retraction: A study",
+			"Retraction\xE2\x80\x94" "A study", "A study of retracted articles", "Data (retracted and corrected) in journals", "RETRACTED", "(Retracted)", "A study (2001)"}) {
+		CHECK(!SaysRetracted(plain));
+		CHECK_EQ(PlainTitle(plain), plain);
+	}
+	const std::vector<Reference> listed = ParseOpenAlexList(R"({"results":[{"id":"https://openalex.org/W2","doi":"https://doi.org/10.1000/Bad-Work","is_retracted":true}]})");
+	CHECK(listed.size() == 1u && listed[0].retracted && listed[0].doi == "10.1000/bad-work");
+	const std::vector<Reference> marked = ParseOpenAlexList(R"({"results":[{"id":"https://openalex.org/W3","title":"RETRACTED ARTICLE: A study","is_retracted":false}]})");
+	CHECK(marked.size() == 1u && marked[0].retracted && marked[0].title == "A study");
+	Paper named;
+	CHECK(ParseOpenAlexWork(R"({"id":"https://openalex.org/W1","title":"RETRACTED: A study","is_retracted":true})", &named));
+	CHECK(named.retracted && named.title == "A study");
+	named.authors.push_back({});
+	named.authors.back().name = "Jane Doe";
+	named.year = 2001;
+	CHECK_EQ(BuildFileName("{title}_{first_author}_{year}", named, ".pdf", false), "A study (retracted)_Doe_2001.pdf");
+	CHECK_EQ(BuildFileName("{title}", named, ".pdf", true), "A_study_(retracted).pdf");
+	named.title = std::string(200, 'x');
+	CHECK(BuildFileName("{title}", named, ".pdf", false).find(" (retracted).pdf") != std::string::npos);
+
+	Paper retracted;
+	CHECK(ParseOpenAlexWork(R"({"id":"https://openalex.org/W1","title":"x","is_retracted":true})", &retracted));
+	CHECK(retracted.retracted);
 }
 
 
@@ -1765,6 +1874,7 @@ main(int argc, char** argv)
 	TestCitedWorks();
 	TestIntents();
 	TestCrossref();
+	TestUpdates();
 	TestReferencesAsPdfsGiveThem();
 
 	std::printf("%d checks, %d failed\n", sChecks, sFailures);

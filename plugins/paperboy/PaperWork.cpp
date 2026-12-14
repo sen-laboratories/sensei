@@ -42,6 +42,7 @@
 #include "PaperServer.h"
 #include "PaperSources.h"
 #include "PaperStore.h"
+#include "PaperUpdates.h"
 #include "PaperText.h"
 #include "PaperString.h"
 
@@ -328,8 +329,7 @@ MakeWork(const entry_ref& file, const Paper& paper, bool overwrite, entry_ref* r
 }
 
 
-/** the relation @p type from @p source to @p target, with its properties, made by the server (made again, it is the same one) */
-static status_t
+status_t
 Relate(const entry_ref& source, const entry_ref& target, const char* type, const BMessage& properties)
 {
 	BMessenger server(sen::kServerSignature);
@@ -468,7 +468,8 @@ StoreAbstract(const entry_ref& work, const std::string& abstract, const std::str
 		if (base.size() > length && strcasecmp(base.c_str() + base.size() - length, extension) == 0)
 			base.erase(base.size() - length);
 	}
-	base = TruncateUtf8(base, B_FILE_NAME_LENGTH - 24);
+	// (a work that was named as retracted keeps the abstract that it has)
+	base = TruncateUtf8(PlainTitle(base), B_FILE_NAME_LENGTH - 24);
 	const std::string tag = LanguageTag(language);
 	std::string name = base + ".md";
 	BString other;

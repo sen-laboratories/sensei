@@ -61,6 +61,8 @@
 #include "PaperTitle.h"
 #include "PaperWebPicture.h"
 #include "PaperWork.h"
+#include "PaperNotices.h"
+#include "PaperUpdates.h"
 #include "../../common/ThumbnailUtil.h"
 
 using namespace paperboy;
@@ -131,6 +133,18 @@ OneLine(const std::string& text)
 		out.pop_back();
 	return out;
 }
+
+/** what a notice says of the work, as the first sentence of a summary; "" if there is none */
+std::string
+NoticeWarning(const work::NoticeSummary& notices)
+{
+	if (notices.status.empty())
+		return std::string();
+	const char* what = notices.status == "retracted" ? "was retracted" : notices.status == "superseded" ? "has a newer version"
+		: notices.status == "corrected" ? "was corrected" : "has an expression of concern";
+	return std::string("This work ") + what + (notices.date.empty() ? std::string() : " (" + notices.date + ")") + ". ";
+}
+
 
 /** why the services could not be asked, for people */
 std::string
@@ -906,7 +920,7 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 	fSummaryTitle = "Paper not enriched";
 	const bool overwrite = wipe || fSettings.overwrite;
 	if (store::IsReference(*file))
-		return EnrichReference(*file, reply, overwrite);
+		return EnrichReference(file, reply, overwrite);
 
 	DocumentFacts facts;
 	bool factsRead;
@@ -1019,8 +1033,16 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		return B_OK;
 	}
 
+	// (the title without the mark of a publisher; a paper that is known as retracted stays so, also if the notice is not read this time)
+	BString held;
+	if (node.ReadAttrString(sen::onto::papers::attr::kStatus, &held) == B_OK && held == "retracted")
+		paper.retracted = true;
+	UnmarkTitle(&paper);
+
 	std::vector<Reference> references;
 	_FetchReferences(paper, &references);
+	const size_t citesRetracted = fSettings.checkUpdates
+		? std::count_if(references.begin(), references.end(), [](const Reference& r) { return r.retracted; }) : 0;
 
 	store::EnsureIndex(*file);
 	status_t status = store::WritePaper(node, paper, doiSource.c_str(), paper.fromUnpaywall, overwrite, references);
@@ -1050,6 +1072,23 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 			const status_t related = work::RelatePublication(*file, reference, work::VersionStageOf(paper));
 			if (related != B_OK && related != B_NOT_INITIALIZED)
 				spdlog::warn("could not relate {} to its Reference: {}", file->name, strerror(related));
+			if (paper.retracted)
+				work::RaiseStatusOfWork(&reference, paper.doi, "retracted");
+		}
+	}
+	if (paper.retracted)
+		work::RaiseStatusOfWork(file, paper.doi, "retracted");
+
+	work::NoticeSummary notices;
+	if (fSettings.checkUpdates)
+		work::KeepNotices(fHttp, hasReference ? &reference : NULL, *file, paper, &notices);
+	// (only Crossref knew of the retraction: the file is named again)
+	if (notices.status == "retracted" && !paper.retracted) {
+		paper.retracted = true;
+		if (fSettings.rename && _Rename(file, paper)) {
+			renamed = true;
+			reply->RemoveName("refs");
+			reply->AddRef("refs", file);
 		}
 	}
 
@@ -1081,13 +1120,17 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	fSummaryTitle = EnrichedTitle("Paper enriched", paper);
-	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
+	if (!notices.status.empty())
+		fSummaryTitle += ": " + notices.status;
+	fSummary = NoticeWarning(notices) + "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
 		+ (paper.fromOpenAlex ? ", " + std::to_string(references.size()) + " cited works" : std::string())
+		+ (citesRetracted > 0 ? " (" + std::to_string(citesRetracted) + " of them retracted)" : std::string())
 		+ (hasReference ? std::string(madeReference ? ", Reference made" : ", Reference found") : std::string())
 		+ (authors > 0 ? ", " + std::to_string(authors) + (authors == 1 ? " author" : " authors") : "")
 		+ (institutions > 0 ? " and " + std::to_string(institutions) + (institutions == 1 ? " new institution" : " new institutions") : "")
 		+ (topics > 0 ? ", " + std::to_string(topics) + (topics == 1 ? " new topic" : " new topics") : "")
 		+ (labels > 0 ? ", " + std::to_string(labels) + (labels == 1 ? " new label" : " new labels") : "")
+		+ (notices.about > 0 ? ", a notice about " + std::to_string(notices.about) + (notices.about == 1 ? " work" : " works") : "")
 		+ (renamed ? "; the file is named after the title." : ".");
 	spdlog::info("{}: {} ({})", file->name, fSummary, doiSource);
 	return B_OK;
@@ -1129,12 +1172,13 @@ Paperboy::_FindWorkByTitle(const entry_ref& reference, Paper* paper)
 
 
 status_t
-Paperboy::FetchPublication(const entry_ref& reference, entry_ref* file, std::string* page)
+Paperboy::FetchPublication(entry_ref* ref, entry_ref* file, std::string* page)
 {
+	entry_ref& reference = *ref;		// (renamed if it turns out to be retracted)
 	page->clear();
 	Paper paper;
 	BMessage unused;
-	status_t status = EnrichReference(reference, &unused, false, &paper);
+	status_t status = EnrichReference(&reference, &unused, false, &paper);
 	if (status == B_ENTRY_NOT_FOUND)
 		status = _FindWorkByTitle(reference, &paper);
 
@@ -1449,8 +1493,10 @@ Paperboy::_PageOfCited(const entry_ref& reference, Paper* paper, std::string* ad
 
 
 status_t
-Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite, Paper* looked)
+Paperboy::EnrichReference(entry_ref* ref, BMessage* reply, bool overwrite, Paper* looked)
 {
+	// (the Reference of a retracted work gets a new name)
+	entry_ref& file = *ref;
 	fSummary.clear();
 	fSummaryTitle = "Reference not enriched";
 	BNode node(&file);
@@ -1599,6 +1645,10 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	BString held;
+	if (node.ReadAttrString(sen::onto::papers::attr::kStatus, &held) == B_OK && held == "retracted")
+		paper.retracted = true;
+	UnmarkTitle(&paper);
 	if (looked != NULL)
 		*looked = paper;
 	store::EnsureIndex(file);
@@ -1608,11 +1658,23 @@ Paperboy::EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite
 		return status;
 	}
 	work::KeepAbstract(file, paper, overwrite);
+	// (a retracted work is named so: the Reference may have a new name after this)
+	const entry_ref before = file;
+	work::NoticeSummary notices;
+	if (paper.retracted)
+		work::RaiseStatusOfWork(&file, paper.doi, "retracted");
+	if (fSettings.checkUpdates)
+		work::KeepNotices(fHttp, &file, file, paper, &notices);
+	if (file != before)
+		reply->AddRef("refs", &file);
 	reply->AddString(attr::kTitle, paper.title.c_str());
 	if (!paper.doi.empty())
 		reply->AddString(attr::kIdentifier, paper.doi.c_str());
 	fSummaryTitle = EnrichedTitle("Reference enriched", paper);
-	fSummary = "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus) + ".";
+	if (!notices.status.empty())
+		fSummaryTitle += ": " + notices.status;
+	fSummary = NoticeWarning(notices) + "'" + paper.title + "'" + (paper.oaStatus.empty() ? "" : ", open access: " + paper.oaStatus)
+		+ (notices.about > 0 ? ", a notice about " + std::to_string(notices.about) + (notices.about == 1 ? " work" : " works") : "") + ".";
 	spdlog::info("{}: {}", file.name, fSummary);
 	return B_OK;
 }
@@ -1677,6 +1739,29 @@ Paperboy::_AddCitationFacts(const entry_ref& file, const DocumentFacts& facts, s
 }
 
 
+size_t
+Paperboy::_MarkRetracted(std::vector<CitedWork>* works)
+{
+	if (!fSettings.checkUpdates || fSettings.localOnly)
+		return 0;
+	// OpenAlex is asked which of the DOIs are of retracted works: one request for every 50 of them
+	const std::vector<std::string> dois = DoisToCheck(*works);
+	std::vector<std::string> retracted;
+	for (size_t start = 0; start < dois.size(); start += kBatchSize) {
+		const std::vector<std::string> batch(dois.begin() + start, dois.begin() + std::min(dois.size(), start + kBatchSize));
+		std::string body;
+		const status_t status = fHttp.Get(OpenAlexRetractedUrl(batch, fAccess), &body);
+		if (status != B_OK) {
+			spdlog::warn("could not ask whether cited works were retracted: {}", strerror(status));
+			break;
+		}
+		for (const Reference& reference : ParseOpenAlexList(body))
+			retracted.push_back(reference.doi);
+	}
+	return MarkRetracted(retracted, works);
+}
+
+
 std::vector<CitedWork>
 Paperboy::_CitedWorksFromOpenAlex(const entry_ref& file)
 {
@@ -1704,6 +1789,7 @@ Paperboy::_CitedWorksFromOpenAlex(const entry_ref& file)
 		work.entry.title = reference.title;
 		work.entry.year = reference.year;
 		work.entry.raw = reference.title;
+		work.retracted = reference.retracted;
 		if (!reference.doi.empty())
 			work.key = "doi:" + reference.doi;
 		else if (!reference.openAlexId.empty())
@@ -1797,10 +1883,12 @@ Paperboy::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 	}
 
 	const size_t withFacts = _AddCitationFacts(file, facts, &works);
+	const size_t retracted = _MarkRetracted(&works);
 	const int32 local = citation::AddItems(file, works, reply, fSettings.titleMatch);
 	spdlog::info("{} cites {} works ({}), {} on this computer, {} with intents", file.name, works.size(), from, local, withFacts);
 	fSummary = std::to_string(works.size()) + " cited works from " + from + ", " + std::to_string(local) + " on this computer"
-		+ (withFacts > 0 ? ", " + std::to_string(withFacts) + " with intents from Semantic Scholar." : ".");
+		+ (withFacts > 0 ? ", " + std::to_string(withFacts) + " with intents from Semantic Scholar" : std::string())
+		+ (retracted > 0 ? "; " + std::to_string(retracted) + (retracted == 1 ? " of them was" : " of them were") + " retracted." : ".");
 	return B_OK;
 }
 
@@ -1856,6 +1944,8 @@ Paperboy::Extract(const entry_ref& file, bool self, BMessage* reply)
 			location = "https://openalex.org/" + reference.openAlexId;
 
 		std::string label = !reference.title.empty() ? reference.title : (!reference.doi.empty() ? reference.doi : reference.openAlexId);
+		if (reference.retracted)
+			label = !reference.title.empty() ? RetractedName(reference.title) : label + " (retracted)";
 		item.AddString(sensei::key::kLabel, label.c_str());
 		item.AddString(itemfield::kPath, location.c_str());
 		item.AddString(itemfield::kDoi, reference.doi.c_str());

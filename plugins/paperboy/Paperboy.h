@@ -42,7 +42,7 @@ public:
 	 * Enriches a Reference (the work, no file of a paper): what it knows of the work is looked up (by its DOI, else by its arXiv id, else by what its citation or title and authors say, at Crossref:
 	 * only a work that is the same by title, year and first author), and the data of the work is written into it. Nothing is guessed.
 	 */
-	status_t					EnrichReference(const entry_ref& file, BMessage* reply, bool overwrite, paperboy::Paper* looked = NULL);
+	status_t					EnrichReference(entry_ref* file, BMessage* reply, bool overwrite, paperboy::Paper* looked = NULL);
 	/**
 	 * Fetches an open access copy of the work of a Reference (a citation was opened and no file of the work is here): the work is looked up as EnrichReference() does, else by its title, the
 	 * PDF of the best open access location that answers with one is saved into `Publications` of the Library of the current context, gets the metadata of the paper and is related to the
@@ -52,7 +52,7 @@ public:
 	 * @param[out] page the address to open instead of a file (then @p file is not set), else empty
 	 * @return B_OK, B_ENTRY_NOT_FOUND if no free copy is known or none could be downloaded (Summary() says which), B_CANCELED if the user chose no page, another error
 	 */
-	status_t					FetchPublication(const entry_ref& reference, entry_ref* file, std::string* page);
+	status_t					FetchPublication(entry_ref* reference, entry_ref* file, std::string* page);
 	/** @param self contained relations are wanted: a paper has none, the reply stays empty */
 	status_t					Extract(const entry_ref& file, bool self, BMessage* reply);
 
@@ -149,6 +149,8 @@ private:
 	/** Puts the intents and the influence of Semantic Scholar into the works that the paper of @p file cites (setting `intents`); nothing if the paper has no DOI or arXiv id that is known, or the
 	 *  service does not answer. @return how many works got something */
 	size_t						_AddCitationFacts(const entry_ref& file, const DocumentFacts& facts, std::vector<paperboy::CitedWork>* works);
+	/** Marks the cited works that OpenAlex says were retracted (setting `check_updates`; asked by DOI, also for those of the reference list). @return how many */
+	size_t						_MarkRetracted(std::vector<paperboy::CitedWork>* works);
 	/** The works that a paper cites, with DOI and title where OpenAlex has them. */
 	void						_FetchReferences(const paperboy::Paper& paper, std::vector<paperboy::Reference>* references);
 	/** The title page of the document as the thumbnail of the file (setting `thumbnail`); one that is there stays unless @p replace. @return true if it was written */

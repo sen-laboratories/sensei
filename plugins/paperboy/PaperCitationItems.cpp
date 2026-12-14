@@ -13,13 +13,16 @@
 
 #include <sen/Sen.h>
 #include <sen/SenList.h>
+#include <sen/SenOntoPapers.h>
 #include <sen/Sensei.h>
 #include <spdlog/spdlog.h>
 
 #include "../../common/EntityFile.h"
 #include "PaperKeys.h"
+#include "PaperNotices.h"
 #include "PaperStore.h"
 #include "PaperString.h"
+#include "PaperUpdates.h"
 
 namespace paperboy {
 namespace citation {
@@ -83,20 +86,34 @@ AddItems(const entry_ref& file, const std::vector<CitedWork>& works, BMessage* r
 	for (const CitedWork& work : works) {
 		entry_ref target;
 		bool isLocal = store::FindLocalWork(work.entry.doi, work.entry.arxivId, file, &target);
+		// (the title is that of the work, without the mark of a publisher: bibo:status says that it was retracted)
+		ReferenceEntry entry = work.entry;
+		const bool retracted = work.retracted || SaysRetracted(entry.title);
+		if (retracted)
+			entry.title = PlainTitle(entry.title);
 		// an entry without an id (the list of an ACL paper has none) is found by what it says of the work
-		if (byTitle && !isLocal && work.entry.doi.empty() && work.entry.arxivId.empty() && !work.entry.title.empty())
-			isLocal = store::FindLocalWorkByTitle(work.entry.title, work.entry.authors.empty() ? "" : work.entry.authors.front(), work.entry.year, file, &target);
+		if (byTitle && !isLocal && entry.doi.empty() && entry.arxivId.empty() && !entry.title.empty())
+			isLocal = store::FindLocalWorkByTitle(entry.title, entry.authors.empty() ? "" : entry.authors.front(), entry.year, file, &target);
 		if (isLocal)
 			local++;
+		// (a retracted work is said so in the menu; a file or Reference of it that is here gets the status)
+		if (isLocal && retracted)
+			work::RaiseStatusOfWork(&target, entry.doi, "retracted");
+		ReferenceEntry shown = entry;
+		if (retracted)
+			shown.title = RetractedName(entry.title);
+		const std::string label = WorkLabel(shown) + (retracted && entry.title.empty() ? " (retracted)" : "");
 		bool first = true;
 		for (const CitationPlace& place : work.places) {
 			BMessage item;
 			item.AddString(sen::key::kItemId, work.key.c_str());
-			item.AddString(sensei::key::kName, WorkLabel(work.entry).c_str());
+			item.AddString(sensei::key::kName, label.c_str());
+			if (retracted)
+				item.AddString(sen::onto::papers::attr::kStatus, "retracted");
 			if (isLocal)
 				item.AddRef(sen::key::kTargetRef, &target);
 			else if (first)
-				AddWork(&item, work.entry);
+				AddWork(&item, entry);
 			AddPlace(&item, place, work.entry.year);
 			AddFacts(&item, work);
 			reply->AddMessage(sensei::key::kTargets, &item);
@@ -147,6 +164,7 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, boo
 			found++;
 		} else {
 			const std::string label = item.GetString(sensei::key::kName, "");
+			// (a retracted work is named "<title> (retracted)" by RaiseStatusOfWork() below)
 			std::string name = TruncateUtf8(!fields.title.empty() ? fields.title : (!label.empty() ? label : fields.citation), 120);
 			if (name.empty())
 				continue;
@@ -172,6 +190,9 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, boo
 			else
 				found++;
 		}
+		const char* status = item.GetString(sen::onto::papers::attr::kStatus, "");
+		if (*status != '\0')
+			work::RaiseStatusOfWork(&entity, fields.doi, status);
 		BMessage target;
 		target.AddRef(sen::key::kTargetRef, &entity);
 		target.AddString(sen::key::kItemId, key.c_str());

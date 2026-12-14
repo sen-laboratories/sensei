@@ -153,6 +153,12 @@ The **citations of a Reference** are read from the files that publish it: the se
 
 **Enriching a Reference** (Enrich on the entity, for example one that was made from a citation) looks the work up: by its DOI, else its arXiv id, else (when it has no id) its citation text or title and authors are sent to **Crossref** (`query.bibliographic`). A work counts only if it is the same one: the title is nearly the same (85 %), the year is the same or one off (a preprint and the published paper) and the first author's family name is one of the authors. Two that fit equally well are no answer. The data of the work is then written into the Reference as above. Nothing is changed if no source knows the work for sure; a Reference with no year in it can hardly be matched by Crossref (the same title is often registered more than once).
 
+### Retractions, corrections and new versions
+
+With the setting `check_updates` (on) an enrichment also asks **Crossref** about the DOI of the paper (`updated-by`, with the findings of **Retraction Watch**; `update-to` for a paper that is itself a notice), and takes what OpenAlex says of a retraction. The notification says it first (*This work was retracted (2010-02-06).*), and the state is kept in `bibo:status` of the file and of its Reference: `retracted`, `expression of concern`, `superseded` or `corrected` (the worst of what is known; it is only raised). Each notice becomes a Reference of its own with a relation to the work: **Retraction** (retracts / retracted by), **Revision** (updates / updated by, with what the publisher calls the notice) or **Supersession** (supersedes / superseded by), with the date of the notice. Nothing is deleted. What is named after a retracted work is called **<title> (retracted)**: its Reference, and the paper if Paperboy renames papers. The title itself (`dc:title`) carries no mark, also not the publisher's (*RETRACTED:*): `bibo:status` says it. The Reference of a retraction notice is named after the work without *Retraction:*, as the relation says that; its title stays as published. DOIs of arXiv and Zenodo are not registered at Crossref and are not asked about. To check a paper again, enrich it again.
+
+**Cited works.** When the citations of a paper are worked out, OpenAlex is asked which of the cited DOIs are of retracted works (one request for 50 of them). Such a citation is shown as **<title> (retracted)** in the menu, and a file or Reference of the work gets `bibo:status`, also the Reference that is made when the citation is opened. The notification of an enrichment says how many of the cited works that OpenAlex lists are retracted.
+
 ### Works on the web
 
 Essays, posts and reports of labs are cited more and more, and no index knows most of them. For these Paperboy keeps and reads the address:
@@ -216,6 +222,7 @@ A plugin has no window of its own: the settings are shown by the **Settings wind
 | `authors` | all | make people of the authors of an enriched paper: `all`, `orcid` (only those with an ORCID iD) or `no` |
 | `affiliations` | yes | make institutions of the affiliations of the authors (those with a ROR iD) and affiliate the person with them |
 | `reference` | yes | make the Reference (the work) of an enriched paper and relate the file to it as a publication; the institutions of the paper go to the Reference |
+| `check_updates` | yes | ask Crossref about retractions, corrections and new versions of an enriched paper (see *Retractions, corrections and new versions*) |
 | `title_match` | yes | a cited work with no DOI and no arXiv id is the file on this computer with the same title, a year that is the same or one off and the same first author (a Reference before a file; two different works that fit are no answer) |
 | `topics` | yes | make Topic and Label entities of the classification and the keywords of an enriched paper and associate the paper and its Reference with them |
 | `intents` | yes | the citations of a paper get the intents and the influence that Semantic Scholar says (one request, no key) |
