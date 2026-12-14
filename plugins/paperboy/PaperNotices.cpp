@@ -102,10 +102,22 @@ NameReference(entry_ref* file, const std::string& name)
 }
 
 
-/** The Reference of a retraction notice is called after the work alone: the relation says that it is the retraction. Its title stays as published. */
+/** The Reference of a retraction notice is called after the work alone, in its title as in its name (menus and folders show the title): the relation says that it is the retraction. */
 void
 NameAsNotice(entry_ref* file)
 {
+	BNode node(file);
+	char type[B_MIME_TYPE_LENGTH];
+	if (BNodeInfo(&node).GetType(type) != B_OK || strcasecmp(type, kReferenceType) != 0)
+		return;
+	BString title;
+	if (node.ReadAttrString(sen::onto::papers::attr::kTitle, &title) == B_OK) {
+		const std::string plain = PlainNoticeTitle(title.String());
+		if (plain != title.String()) {
+			const BString value(plain.c_str());
+			node.WriteAttrString(sen::onto::papers::attr::kTitle, &value);
+		}
+	}
 	NameReference(file, TruncateUtf8(PlainNoticeTitle(file->name), 120));
 }
 

@@ -28,6 +28,7 @@
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoCreativeWork.h>
 #include <sen/SenOntoMovies.h>
+#include <sen/SenSettingsPath.h>
 #include <sen/Sensei.h>
 #include <sen/SenSocketHttp.h>
 
@@ -101,13 +102,13 @@ AdaptationKindOf(work::Kind source, work::Kind target)
 {
 	switch (source) {
 		case work::Kind::Movie:
-			return target == work::Kind::Movie ? "remake" : "film_adaptation";
+			return target == work::Kind::Movie ? "remake" : "film adaptation";
 		case work::Kind::Play:
-			return target == work::Kind::Play ? "" : "stage_adaptation";
+			return target == work::Kind::Play ? "" : "stage adaptation";
 		case work::Kind::RadioPlay:
-			return target == work::Kind::RadioPlay ? "" : "radio_play";
+			return target == work::Kind::RadioPlay ? "" : "radio play";
 		case work::Kind::VideoGame:
-			return target == work::Kind::VideoGame ? "" : "game_adaptation";
+			return target == work::Kind::VideoGame ? "" : "game adaptation";
 		case work::Kind::Book:
 			return target == work::Kind::Movie || target == work::Kind::VideoGame ? "novelization" : "";
 		default:
@@ -127,6 +128,13 @@ TypeOf(const entry_ref& file)
 	mime[0] = '\0';
 	BNodeInfo(&node).GetType(mime);
 	return mime;
+}
+
+/** the attribute that the entity of a work has its date of publication in: a book has the one of its ontology, the other media share one */
+const char*
+DateAttributeOf(const char* entityType)
+{
+	return KindOfEntityType(entityType) == work::Kind::Book ? "dc:date" : "schema:datePublished";
 }
 
 /** the name of a work as a menu shows it: the title and the year (Blade Runner (1982)) */
@@ -337,6 +345,12 @@ Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 			item.AddString(sen::conf::kMaterialiseBy, kPluginSignature);
 			item.AddString(kTitle, target.label.c_str());
 			item.AddString(kSameAs, sen::list::Join(work::AddressesOf(target.ToIds()), separator).c_str());
+			// (only the year is known: the first day of it, as for the other works of which only the year is known)
+			if (target.year > 0 && target.year <= 9999) {
+				char date[16];
+				snprintf(date, sizeof(date), "%04d-01-01", target.year);
+				item.AddString(DateAttributeOf(type), date);
+			}
 		}
 		item.AddString(sen::onto::core::attr::kRelProvenance, work::AddressOf(source.id).c_str());
 		// the kind, where the two works say it: a movie made from a written work is a film adaptation, a movie made from a movie a remake (the others are left to the user)
@@ -387,6 +401,15 @@ Resolver::Materialise(const entry_ref& file, const BMessage& request, BMessage* 
 			node.WriteAttr(kSameAs, B_STRING_TYPE, 0, sameAs.c_str(), sameAs.size() + 1);
 			// the semantic type: what a file is for SEN (its type for Haiku stays)
 			node.WriteAttr(sen::attr::kType, B_STRING_TYPE, 0, type.c_str(), type.size() + 1);
+		}
+		// the year, also for an entity that was there without one
+		const char* dateAttribute = DateAttributeOf(type.c_str());
+		int64_t seconds;
+		BNode dated(&entity);
+		attr_info dateInfo;
+		if (sen::settings::ParseTime(item.GetString(dateAttribute, ""), &seconds) && dated.GetAttrInfo(dateAttribute, &dateInfo) != B_OK) {
+			const time_t date = (time_t)seconds;
+			dated.WriteAttr(dateAttribute, B_TIME_TYPE, 0, &date, sizeof(date));
 		}
 		BMessage answer;
 		answer.AddRef(sen::key::kTargetRef, &entity);
