@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,8 @@
 
 #include <DateFormat.h>
 
+#include <location/LocationClient.h>
+
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
 #include <sen/SenAttributes.h>
@@ -33,6 +36,7 @@
 #include <sen/SenMessages.h>
 #include <sen/SenMimeTypes.h>
 #include <sen/SenChoice.h>
+#include <sen/SenContexts.h>
 #include <sen/SenNote.h>
 #include <sen/SenNoteTemplates.h>
 #include <sen/SenOntoJournal.h>
@@ -160,6 +164,39 @@ ValuesFor(const notes::Day& day, const std::string& kind)
 	return values;
 }
 
+/** the template of the first rule of the settings that fits now; empty without one */
+std::string
+TemplateByRules(const std::vector<sen::note::Template>& templates)
+{
+	const std::vector<sen::note::TemplateRule> rules = sen::note::LoadTemplateRules();
+	if (rules.empty())
+		return std::string();
+	sen::note::Moment moment;
+	moment.hour = LocalDay(time(NULL)).hour;
+	std::vector<std::string> contexts;
+	sen::contexts::List(&contexts, &moment.context);
+	// (where the machine is, is asked for only if a rule wants to know)
+	if (std::any_of(rules.begin(), rules.end(), [](const sen::note::TemplateRule& each) { return !each.place.empty(); })) {
+		LocationClient client;
+		BMessage fix;
+		if (client.GetCurrent(&fix, 2000000, false, "city") == B_OK) {
+			moment.city = fix.GetString("city", "");
+			moment.country = fix.GetString("country", "");
+		}
+	}
+	return sen::note::TemplateByRules(rules, templates, moment);
+}
+
+/** the pattern of the name of an entry: that of its template */
+std::string
+PatternFor(const notes::Values& values)
+{
+	std::string text;
+	if (!values.templateName.empty())
+		sen::note::ReadTemplate(values.templateName, &text);
+	return notes::NamingOf(text, values.kind);
+}
+
 }	// namespace
 
 
@@ -170,6 +207,7 @@ App::App()
 	fHandled(false),
 	fCommandLine(false)
 {
+	fSettingsProvider.sample = [this](const std::string& name) { return _Sample(name); };
 }
 
 
@@ -230,7 +268,7 @@ App::ArgvReceived(int32 argc, char** argv)
 		}
 		return;
 	}
-	printf("usage: SenNotes --today | --date YYYY-MM-DD [--kind log|reflection|plan | --template name.md] [--no-open]\n"
+	printf("usage: SenNotes --today | --date YYYY-MM-DD [--kind log|reflection|plan|spark | --template name.md] [--no-open]\n"
 		"       SenNotes --sync note.md...\n");
 	fExitCode = 1;
 }
@@ -315,6 +353,12 @@ App::_OpenNote(const char* kind, const char* templateName, time_t when, bool ope
 	// the template that the entry is made with, and the kind that goes with it
 	std::string defaultName;
 	const std::vector<sen::note::Template> templates = sen::note::LoadTemplates(&defaultName);
+	// (asked for neither a template nor a kind: a rule may say which one fits now)
+	if (templateName[0] == '\0' && kind[0] == '\0') {
+		const std::string byRule = TemplateByRules(templates);
+		if (!byRule.empty())
+			defaultName = byRule;
+	}
 	const sen::note::Template* chosen = NULL;
 	for (const sen::note::Template& each : templates) {
 		if (templateName[0] != '\0' ? each.name == templateName
@@ -365,9 +409,7 @@ App::_OpenNote(const char* kind, const char* templateName, time_t when, bool ope
 status_t
 App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* found)
 {
-	notes::Settings settings;
-	notes::LoadSettings(&settings);
-	const std::string name = notes::FileName(values, settings.fileName);
+	const std::string name = notes::FileName(values, PatternFor(values));
 	BDirectory directory(&folder);
 
 	// the day and kind that an entry has; one without a date is taken to be what its name says
@@ -405,8 +447,6 @@ App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* 
 status_t
 App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 {
-	notes::Settings settings;
-	notes::LoadSettings(&settings);
 	std::string templateText;
 	const std::string templateName = values.templateName;
 	if (templateName.empty() || !sen::note::ReadTemplate(templateName, &templateText))
@@ -416,7 +456,7 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 
 	// (another file may have the name, a note of another day or no note: it is left alone and a number is added)
 	BDirectory directory(&folder);
-	const std::string wanted = notes::FileName(values, settings.fileName);
+	const std::string wanted = notes::FileName(values, PatternFor(values));
 	std::string name = wanted;
 	BFile file;
 	status_t status = directory.CreateFile(name.c_str(), &file, true);
@@ -447,6 +487,28 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 	// (the tags that the template says are the tags of the new entry, and its labels)
 	_Sync(*made);
 	return B_OK;
+}
+
+
+std::string
+App::_Sample(const std::string& templateName)
+{
+	// (articles 18, 19 and 24 of the Universal Declaration of Human Rights)
+	static const char* const kSample =
+		"Everyone has the right to freedom of thought, conscience and religion; this right includes freedom to change his religion or belief, "
+		"and freedom, either alone or in community with others and in public or private, to manifest his religion or belief in teaching, "
+		"practice, worship and observance.\n\n"
+		"Everyone has the right to freedom of opinion and expression; this right includes freedom to hold opinions without interference and "
+		"to seek, receive and impart information and ideas through any media and regardless of frontiers.\n\n"
+		"Everyone has the right to rest and leisure, including reasonable limitation of working hours and periodic holidays with pay.";
+
+	std::string templateText;
+	if (!sen::note::ReadTemplate(templateName, &templateText))
+		return std::string();
+	notes::Values values = ValuesFor(LocalDay(time(NULL)), notes::InfoOf(templateText).kind);
+	values.templateName = templateName;
+	values.title = notes::TitleFor(templateText, values);
+	return notes::WithSample(notes::Render(templateText, values), kSample);
 }
 
 
@@ -529,8 +591,8 @@ App::_Answer(BMessage* message)
 			if (!title.empty() && automatic && values.title != title)
 				answer.AddString("title", values.title.c_str());
 			const std::string name = message->GetString("name", "");
-			const std::string newName = notes::FileName(values, settings.fileName);
-			if (name == notes::FileName(from, settings.fileName) && newName != name)
+			const std::string newName = notes::FileName(values, PatternFor(values));
+			if (name == notes::FileName(from, PatternFor(from)) && newName != name)
 				answer.AddString("name", newName.c_str());
 			const std::string moved = notes::MoveHeading(text, from, values);
 			if (moved != text)
@@ -564,7 +626,8 @@ App::_ChooseTemplate(const std::string& kind, std::string* name)
 	}
 	if (candidates.size() < 2)
 		return B_OK;
-	const char* prompt = kind == "reflection" ? "Templates for a reflection" : (kind == "plan" ? "Templates for a plan" : "Templates for a log");
+	const char* prompt = kind == "reflection" ? "Templates for a reflection"
+		: (kind == "plan" ? "Templates for a plan" : (kind == "spark" ? "Templates for a spark" : "Templates for a log"));
 	const int32 chosen = sen::ChooseCandidate("Choose a template", prompt, candidates);
 	if (chosen < 0)
 		return B_CANCELED;

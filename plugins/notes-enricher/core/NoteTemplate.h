@@ -50,7 +50,7 @@ struct Values {
 	std::string longDate;	///< the date as the language of the person writes it in full (empty: `dddd, D MMMM YYYY`)
 };
 
-/** whether @p kind is one of `log`, `reflection`, `plan` */
+/** whether @p kind is one of `log`, `reflection`, `plan`, `spark` */
 bool IsKind(const std::string& kind);
 
 std::string FormatDate(const Day& day, const std::string& format, const Names& names);
@@ -58,11 +58,17 @@ std::string FormatDate(const Day& day, const std::string& format, const Names& n
 /** the text with its placeholders filled in */
 std::string Expand(const std::string& text, const Values& values);
 
-/**
- * The name of the file of an entry from @p pattern (placeholders, `.md` is added): `2026-12-12.md` for a log with `{{date}}`; the other kinds are told apart,
- * `2026-12-12 (plan).md`, when the pattern does not say the kind.
- */
-std::string FileName(const Values& values, const std::string& pattern = "{{date}}");
+/** the pattern of the names of entries of a kind where the template says none: the date, and for every kind but a log the kind too */
+std::string DefaultNaming(const std::string& kind);
+
+/** whether @p pattern can name entries; else @p reason says why */
+bool ValidateNaming(const std::string& pattern, std::string* reason);
+
+/** the pattern of an entry of @p kind made with @p templateText: its `file_name`, if the template is for that kind, else DefaultNaming() */
+std::string NamingOf(const std::string& templateText, const std::string& kind);
+
+/** the name of the file of an entry from @p pattern (placeholders, `.md` is added); empty: DefaultNaming() of its kind */
+std::string FileName(const Values& values, const std::string& pattern = std::string());
 
 /** the title that an entry gets by itself: the date, `Plan 2026-12-12`, `Looking back 2026-12-12` */
 std::string AutoTitle(const Values& values);
@@ -79,7 +85,8 @@ TemplateInfo InfoOf(const std::string& templateText);
 /** the title of a note made with @p templateText: the `title` of its front matter filled in, else AutoTitle() */
 std::string TitleFor(const std::string& templateText, const Values& values);
 
-/** the name of the template of a kind that comes with the journal: `log-productivity.md`, `reflection-evening.md`, `plan-day.md` */
+/** the name of the template of a kind that comes with the journal: `log-productivity.md`, `reflection-evening.md`, `plan-day.md`,
+ * `creative-thought.md` */
 std::string TemplateFileName(const std::string& kind);
 
 /** the template of a kind that the plugin falls back to where the templates of the journal are not installed */
@@ -102,6 +109,9 @@ std::string ApplyTemplate(const std::string& note, const std::string& oldTemplat
 
 /** the note with the first heading that says the day of @p from saying the day of @p to */
 std::string MoveHeading(const std::string& note, const Values& from, const Values& to);
+
+/** @p note with @p sample as text below its first heading: what a preview of a template shows */
+std::string WithSample(const std::string& note, const std::string& sample);
 
 /** `2026-12-12`, at the start of a longer text too; false if it is no date */
 bool ParseDate(const std::string& text, Day* day);

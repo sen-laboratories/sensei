@@ -22,10 +22,11 @@ using TemplateChoice = sen::note::TemplateChoice;
 struct Settings {
 	std::vector<TemplateChoice> templates;			///< the order of the list and what is checked, as it was stored (see Arrange())
 	std::string defaultTemplate;					///< the file name of the template of a new entry when none is named (empty: the first log in use)
-	std::string fileName = "{{date}}";				///< the pattern of the names of new entries
+	std::vector<sen::note::TemplateRule> rules = sen::note::DefaultTemplateRules();	///< which template an entry gets when none is named; without one that fits, the default one
 	bool frontMatter = true;						///< attributes that the file does not have are taken from the front matter
 	bool tagLabels = true;							///< the tags of an entry are made into labels
 	bool lowercase = true;							///< and written in lower case
+	std::string metaBlock;							///< the front matter in the journal window: empty (none), `folded` or `open`
 };
 
 /**

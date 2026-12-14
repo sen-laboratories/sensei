@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "../../common/SettingsSession.h"
@@ -21,13 +22,22 @@ void LoadSettings(Settings* settings);
 std::string TemplateText(const std::string& kind, const Settings& settings, std::string* name = nullptr);
 
 /**
- * The settings of the journal for the settings window of SEN and for Shoji (see common/SettingsSession.h): the template of each kind (with a button that opens it), the pattern of
- * the file names, and what is made of the front matter and the tags.
+ * The settings of the journal for the settings window of SEN and for Shoji (see common/SettingsSession.h): the templates, which one an entry gets (the default one, and rules of
+ * time, context and place), the look of the text of each template and the pattern of the names of its entries (both kept in its front matter), and what is made of the front
+ * matter and the tags.
  */
 class SettingsProvider : public sensei::SettingsProvider {
 public:
 	virtual void		Describe(BMessage* settings, BMessage* schema, BMessage* defaults);
 	virtual status_t	Apply(const BMessage& changes, std::vector<std::string>* refused);
+	/** an entry of the template of that name with sample text: what the preview shows */
+	std::function<std::string(const std::string&)> sample;
+
+private:
+	/** where the machine is, asked for once (the choices of the places of the rules) */
+	bool				fPlaceAsked = false;
+	std::string			fCity;
+	std::string			fCountry;
 };
 
 }	// namespace notes

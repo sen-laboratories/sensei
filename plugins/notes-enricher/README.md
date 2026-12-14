@@ -8,7 +8,7 @@ A journal entry is a `text/markdown` file with the semantic type **Journal Entry
 | --- | --- |
 | `dc:title` | the title |
 | `dc:date` | the day that the entry is about, which may be in the past or the future |
-| `SEN:entryKind` | `log`, `reflection` or `plan` |
+| `SEN:entryKind` | `log`, `reflection`, `plan` or `spark` |
 | `dc:subject` | tags, separated by commas; each becomes a **label** of the entry |
 | `prov:used` | the template that the entry was made from |
 
@@ -16,17 +16,35 @@ A journal entry is a `text/markdown` file with the semantic type **Journal Entry
 
 When an entry is enriched (Shoji does it when the tags change; **Enrich** in the menu of the file does it too), its tags become labels of the current context. Labels that are no longer in the list are unlinked; labels that you added yourself, and the context of the note, stay.
 
-A note may carry YAML front matter. What it says (`date`, `kind`, `title`, `tags` or `keywords`) is taken **where the file has no attribute yet**: once an attribute is there, it counts, and the text of the file is never changed.
+A note may carry YAML front matter. What it says (`date`, `kind`, `title`, `tags` or `keywords`) is taken **where the file has no attribute yet**: once an attribute is there, it counts, and the text of the file is never changed. **Show front matter?** in the settings says whether the journal window shows it: **Hide** (the default), or a block labelled *Meta* that starts **Folded** or **Open**. The preview never shows it.
+
+**Apply to all** (beside *Preview*) gives every template the font, size and background of the selected one; it asks first when that would replace a look that you chose yourself. The rules that choose a template start as: *Plan day* in the morning, *Log productivity* by day, *Reflection evening* in the evening, else *Creative thought*.
 
 ## Templates
 
-The journal ontology brings the templates (in `data/sen/ontologies/journal/templates`): `log-productivity.md` for logs, `plan-day.md` for plans, `reflection-evening.md` for reflections, and `creative-thought.md` to choose. The settings list them with a check box each. The checked ones are in the Journal menu; a kind (`kind` in the front matter; `log` without one) takes the first checked template of it, so drag a row to prefer one. When the kind of an entry changes and several templates have the new kind, you choose which to apply. **Default template** says which one the Journal menu itself opens.
+The journal ontology brings the templates (in `data/sen/ontologies/journal/templates`): `log-productivity.md` for logs, `plan-day.md` for plans, `reflection-evening.md` for reflections, and `creative-thought.md` for sparks (a creative thought, hypothesis, or emerging connection). The settings list them with a check box each. The checked ones are in the Journal menu; a kind (`kind` in the front matter; `log` without one) takes the first checked template of it, so drag a row to prefer one. When the kind of an entry changes and several templates have the new kind, you choose which to apply. **Default template** says which one the Journal menu itself opens.
 
 The description of the selected template is below the list. A click on a name makes a copy in `~/config/settings/sen/notes/templates` and opens it; the copy counts instead of the one of the same name. **Browse…** opens that folder; other `.md` files put there are listed too.
 
-A template is front matter and text. In its front matter `title` is the title of a new entry, `tags` are its tags; `description` and `prov:used` (where the template comes from) are about the template and are not written into entries. Placeholders (as in Obsidian):
+A template is front matter and text. In its front matter `title` is the title of a new entry, `tags` are its tags; `description`, `prov:used` (where the template comes from) and `file_name` are about the template and are not written into entries. Placeholders (as in Obsidian):
 
 `{{longdate}}` (the date in full, as your locale writes it), `{{date}}`, `{{date:D MMMM YYYY}}`, `{{time}}`, `{{title}}`, `{{kind}}`, `{{weekday}}`, `{{context}}`, `{{template}}`
+
+## Which template an entry gets
+
+Choosing **Journal** itself takes the **default template**, unless a rule fits. The settings have a short table of rules (**+** and **−** add and remove one): a template, a time of day (morning 5–11, daytime 11–17, evening 17–23, night 23–5), a context and a place (the city or country where you are, as the location server Basho tells it). Each condition may be "any". The first rule from the top that fits wins, so drag a row to give it precedence. For a plan in the morning and a reflection in the evening, two rules are enough; the rest of the day gets the default.
+
+## File names
+
+Each template says how its entries are named, in `file_name` of its front matter (**Naming pattern** in the settings, for the selected template). A log is usually named by its date (`{{date}}`), entries of the other kinds by date and kind (`{{date}} ({{kind}})`). The pattern needs `{{date}}`.
+
+## Style
+
+A template says how the text of its entries looks, in its front matter:
+
+    style: { font: "Courier Prime", size: 13, background: "#fbf7ee" }
+
+Under **Template style**, choose font and background for the template that is selected in the list; **Preview** opens a read-only sample that follows the selection and your changes. Only the text is styled, never the front matter. A font that is not installed is left out. The package `journal_fonts` brings free fonts that are offered first.
 
 ## Command line
 

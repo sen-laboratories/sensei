@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <sen/SenNote.h>
+#include <sen/SenNoteStyle.h>
 
 namespace notes {
 
@@ -97,7 +98,7 @@ IsSection(const std::string& line)
 }
 
 /** the keys of the front matter of a template that are about the template */
-const char* const kAboutKeys[] = {"description", "prov:used"};
+const char* const kAboutKeys[] = {"description", "prov:used", "file_name"};
 
 std::string
 Field(const std::string& templateText, const char* key)
@@ -155,7 +156,7 @@ IsUntouched(const std::vector<std::string>& lines, size_t at, const std::vector<
 bool
 IsKind(const std::string& kind)
 {
-	return kind == "log" || kind == "reflection" || kind == "plan";
+	return kind == "log" || kind == "reflection" || kind == "plan" || kind == "spark";
 }
 
 
@@ -238,11 +239,41 @@ Expand(const std::string& text, const Values& values)
 
 
 std::string
+DefaultNaming(const std::string& kind)
+{
+	return kind != "log" && IsKind(kind) ? "{{date}} ({{kind}})" : "{{date}}";
+}
+
+
+bool
+ValidateNaming(const std::string& pattern, std::string* reason)
+{
+	const auto fail = [reason](const char* text) {
+		if (reason != nullptr)
+			*reason = text;
+		return false;
+	};
+	if (pattern.find_first_of("\n\r\"") != std::string::npos)
+		return fail("a quote or a line break cannot be in a name");
+	if (pattern.find('/') != std::string::npos || (!pattern.empty() && pattern[0] == '.'))
+		return fail("a name, not a path");
+	// (each day has its own entry)
+	return pattern.find("{{date") != std::string::npos ? true : fail("the name needs {{date}}");
+}
+
+
+std::string
+NamingOf(const std::string& templateText, const std::string& kind)
+{
+	const std::string own = Field(templateText, "file_name");
+	return !own.empty() && InfoOf(templateText).kind == kind && ValidateNaming(own, nullptr) ? own : DefaultNaming(kind);
+}
+
+
+std::string
 FileName(const Values& values, const std::string& pattern)
 {
-	std::string name = Expand(pattern, values);
-	if (values.kind != "log" && IsKind(values.kind) && pattern.find("{{kind}}") == std::string::npos)
-		name += " (" + values.kind + ")";
+	std::string name = Expand(pattern.empty() ? DefaultNaming(values.kind) : pattern, values);
 	for (char& c : name) {
 		if (c == '/' || c == '\n')
 			c = '-';
@@ -259,6 +290,8 @@ AutoTitle(const Values& values)
 		return "Plan " + date;
 	if (values.kind == "reflection")
 		return "Looking back " + date;
+	if (values.kind == "spark")
+		return "Thought " + date;
 	return date;
 }
 
@@ -290,7 +323,11 @@ TitleFor(const std::string& templateText, const Values& values)
 std::string
 TemplateFileName(const std::string& kind)
 {
-	return kind == "reflection" ? "reflection-evening.md" : (kind == "plan" ? "plan-day.md" : "log-productivity.md");
+	if (kind == "reflection")
+		return "reflection-evening.md";
+	if (kind == "plan")
+		return "plan-day.md";
+	return kind == "spark" ? "creative-thought.md" : "log-productivity.md";
 }
 
 
@@ -301,6 +338,8 @@ DefaultTemplate(const std::string& kind)
 		return "# Looking back: {{longdate}}\n\n## What happened\n\n## What I learned\n\n";
 	if (kind == "plan")
 		return "# Plan: {{longdate}}\n\n## Goals\n\n- \n\n## Notes\n\n";
+	if (kind == "spark")
+		return "# Open thought: {{longdate}}\n\n## Spark\n\n- \n\n## Connections to explore\n\n";
 	return "# {{longdate}}\n\n";
 }
 
@@ -369,7 +408,8 @@ ApplyTemplate(const std::string& note, const std::string& oldTemplate, const Val
 	const sen::note::Document before = sen::note::Split(oldTemplate);
 	const std::string made = before.front.empty() ? std::string() : Expand(NoteFront(before.front, from), from);
 	for (const sen::note::Property& property : sen::note::Properties(added)) {
-		if (!property.editable)
+		// (the style is not a plain value: below)
+		if (!property.editable || property.key == "style")
 			continue;
 		if (sen::note::HasProperty(result.front, property.key)) {
 			const std::string now = PropertyValue(result.front, property.key);
@@ -380,6 +420,9 @@ ApplyTemplate(const std::string& note, const std::string& oldTemplate, const Val
 		}
 		result.front = sen::note::SetProperty(result.front, property.key, property.value);
 	}
+	// (the style follows the new template too, unless it was made the note's own)
+	if (sen::note::StyleOf(result.front) == sen::note::StyleOf(made))
+		result.front = sen::note::SetStyle(result.front, sen::note::StyleOf(added));
 	if (sen::note::HasProperty(result.front, "kind"))
 		result.front = sen::note::SetProperty(result.front, "kind", to.kind);
 	return sen::note::Join(result);
@@ -411,6 +454,32 @@ MoveHeading(const std::string& note, const Values& from, const Values& to)
 		line = end + 1;
 	}
 	return note;
+}
+
+
+std::string
+WithSample(const std::string& note, const std::string& sample)
+{
+	sen::note::Document document = sen::note::Split(note);
+	std::string& body = document.body;
+	size_t at = 0;
+	// (below the first heading, so that it is seen at once; at the top without one)
+	for (size_t line = 0; line < body.size();) {
+		size_t end = body.find('\n', line);
+		end = end == std::string::npos ? body.size() : end + 1;
+		if (body[line] == '#') {
+			at = end;
+			break;
+		}
+		line = end;
+	}
+	std::string text = body.substr(0, at);
+	if (!text.empty() && text.back() != '\n')
+		text += '\n';
+	if (!text.empty())
+		text += '\n';
+	body = text + Framed(sample) + "\n\n" + body.substr(at);
+	return sen::note::Join(document);
 }
 
 

@@ -42,6 +42,8 @@ private:
 	/** kNoteTemplate and kNoteMoved: the answer goes to the messenger in the request */
 	void					_Answer(BMessage* message);
 	status_t				_ChooseTemplate(const std::string& kind, std::string* name);
+	/** an entry of the template as it would be made now, with sample text: what the preview of the settings shows */
+	std::string				_Sample(const std::string& templateName);
 
 	notes::SettingsProvider	fSettingsProvider;
 	sensei::SettingsSession	fSession;

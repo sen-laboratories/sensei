@@ -47,6 +47,10 @@ main()
 	CHECK_STR(notes::FileName(values), "2026-12-12 (plan).md");
 	CHECK_STR(notes::TemplateFileName("log"), "log-productivity.md");
 	CHECK_STR(notes::TemplateFileName("reflection"), "reflection-evening.md");
+	CHECK_STR(notes::TemplateFileName("spark"), "creative-thought.md");
+	CHECK(notes::IsKind("spark"));
+	CHECK_STR(notes::DefaultNaming("spark"), "{{date}} ({{kind}})");
+	CHECK(!notes::DefaultTemplate("spark").empty());
 	CHECK_STR(notes::Render(notes::DefaultTemplate("log"), values), "# Saturday, 12 December 2026\n\n");
 	values.longDate = "Samstag, 12. Dezember 2026";
 	CHECK_STR(notes::Expand("{{longdate}}", values), "Samstag, 12. Dezember 2026");
@@ -61,6 +65,19 @@ main()
 	values.kind = "plan";
 	CHECK_STR(notes::FileName(values, "{{kind}} {{date}}"), "plan 2026-12-12.md");
 	CHECK_STR(notes::AutoTitle(values), "Plan 2026-12-12");
+	// (the pattern that is given is the whole name)
+	CHECK_STR(notes::FileName(values, "Week {{date}}"), "Week 2026-12-12.md");
+
+	// the pattern of a template: its own for its kind, else the usual one of the kind
+	CHECK_STR(notes::DefaultNaming("log"), "{{date}}");
+	CHECK_STR(notes::DefaultNaming("reflection"), "{{date}} ({{kind}})");
+	const std::string named = "---\nkind: plan\nfile_name: \"Week {{date}}\"\n---\nx\n";
+	CHECK_STR(notes::NamingOf(named, "plan"), "Week {{date}}");
+	CHECK_STR(notes::NamingOf(named, "log"), "{{date}}");
+	CHECK_STR(notes::NamingOf("---\nkind: plan\nfile_name: a/{{date}}\n---\n", "plan"), "{{date}} ({{kind}})");
+	CHECK_STR(notes::NamingOf("", "plan"), "{{date}} ({{kind}})");
+	// (it is about the template: a note does not get it)
+	CHECK(notes::Render(named, values).find("file_name") == std::string::npos);
 
 	// a template applied: the new one, then what was written; the unchanged lines of the old one stay behind
 	values.longDate.clear();
@@ -94,7 +111,7 @@ main()
 	CHECK_STR(notes::MoveHeading("# Mine\n", log, later), "# Mine\n");
 
 	// what is about the template stays with it; the title, kind and tags go into the note
-	const std::string thought = "---\ntitle: \"Thought - {{date:YYYY-MM-DD}}\"\ndate: \"{{date:YYYY-MM-DD}}\"\nkind: reflection\ntags: journal, creative\n"
+	const std::string thought = "---\ntitle: \"Thought - {{date:YYYY-MM-DD}}\"\ndate: \"{{date:YYYY-MM-DD}}\"\nkind: spark\ntags: journal, creative\n"
 		"description: \"For open notes (loose: structure).\"\nprov:used: \"https://example.org/templates/a\"\n---\n\n# {{date:YYYY-MM-DD}}\n\n## Spark\n- \n";
 	CHECK_STR(notes::InfoOf(thought).description, "For open notes (loose: structure).");
 	CHECK_STR(notes::InfoOf(thought).source, "https://example.org/templates/a");
@@ -129,23 +146,48 @@ main()
 	CHECK(applied.find("\nmood: good\n") != std::string::npos);
 	CHECK(applied.find("Text.\n") != std::string::npos);
 
+	// the style of a template goes into the note, and follows another template unless it was made the note's own
+	const std::string typed = "---\nkind: log\nstyle: { font: \"Courier Prime\", size: 13 }\n---\n# Log\n";
+	const std::string written = "---\nkind: reflection\nstyle: { font: \"Patrick Hand\" }\n---\n# Back\n";
+	CHECK(notes::Render(typed, log).find("\nstyle: { font: \"Courier Prime\", size: 13 }\n") != std::string::npos);
+	CHECK(notes::ApplyTemplate(notes::Render(typed, log), typed, log, written, reflect).find("\nstyle: { font: \"Patrick Hand\" }\n") != std::string::npos);
+	CHECK(notes::ApplyTemplate(notes::Render(typed, log), typed, log, evening, reflect).find("style:") == std::string::npos);
+	const std::string own = "---\nkind: log\nstyle: { font: \"Lekton\" }\n---\n# Log\n";
+	CHECK(notes::ApplyTemplate(own, typed, log, written, reflect).find("\"Lekton\"") != std::string::npos);
+	CHECK_STR(notes::WithSample("---\nkind: log\n---\n# Log\n\n## More\n", "Sample.\n"), "---\nkind: log\n---\n# Log\n\nSample.\n\n\n## More\n");
+	CHECK_STR(notes::WithSample("text\n", "Sample."), "Sample.\n\ntext\n");
+
 	notes::Settings settings;
-	notes::ParseSettings("templates = week.md, -plan-day.md, log-productivity.md, ../x\nfile_name = {{date}} journal # mine\ntag_labels = no\nfile_name = same\n", &settings);
+	CHECK(notes::Settings().rules.size() == 4);
+	notes::ParseSettings("rules =\n", &settings);
+	CHECK(settings.rules.empty());
+	notes::ParseSettings("rules = plan-day.md|morning|| ;; log-productivity.md||Work|AT\n", &settings);
+	CHECK(settings.rules.size() == 2);
+	CHECK_STR(settings.rules[1].context, "Work");
+	notes::ParseSettings("templates = week.md, -plan-day.md, log-productivity.md, ../x\ntag_labels = no\n", &settings);
 	CHECK_STR(notes::TemplatesLine(settings.templates), "week.md, -plan-day.md, log-productivity.md");
 	// (what is stored keeps its order and mark; a template that is not there goes, a new one comes unchecked, one of the journal that was not named comes checked)
 	const std::vector<std::string> there = {"plan-day.md", "creative-thought.md", "log-productivity.md", "reflection-evening.md"};
 	CHECK_STR(notes::TemplatesLine(notes::Arrange(settings.templates, there)),
-		"-plan-day.md, log-productivity.md, reflection-evening.md, -creative-thought.md");
-	CHECK_STR(notes::TemplatesLine(notes::Arrange({}, there)), "log-productivity.md, reflection-evening.md, plan-day.md, -creative-thought.md");
+		"-plan-day.md, log-productivity.md, reflection-evening.md, creative-thought.md");
+	CHECK_STR(notes::TemplatesLine(notes::Arrange({}, there)), "log-productivity.md, reflection-evening.md, plan-day.md, creative-thought.md");
 	CHECK_STR(notes::InfoOf("---\nkind: plan\n---\n").kind, "plan");
 	CHECK_STR(notes::InfoOf("# x\n").kind, "log");
-	CHECK_STR(settings.fileName, "{{date}} journal");
 	notes::ParseSettings("default_template = plan-day.md\ndefault_template = ../x.md\n", &settings);
 	CHECK_STR(settings.defaultTemplate, "plan-day.md");
 	CHECK(!settings.tagLabels);
 	CHECK(settings.lowercase);
+	CHECK_STR(settings.metaBlock, "");
+	notes::ParseSettings("meta_block = open\n", &settings);
+	CHECK_STR(settings.metaBlock, "open");
+	notes::ParseSettings("meta_block = none\n", &settings);
+	CHECK_STR(settings.metaBlock, "");
+	CHECK(notes::ValidateSetting("meta_block", "folded", nullptr));
+	CHECK(!notes::ValidateSetting("meta_block", "yes", nullptr));
 	std::string reason;
-	CHECK(!notes::ValidateSetting("file_name", "a/{{date}}", &reason));
+	CHECK(!notes::ValidateNaming("a/{{date}}", &reason));
+	CHECK(!notes::ValidateNaming("journal", &reason));
+	CHECK(notes::ValidateNaming("{{date}} journal", &reason));
 	CHECK(!notes::ValidateSetting("mood", "good", &reason));
 
 	printf("%d checks, %d failed\n", sChecks, sFailed);
