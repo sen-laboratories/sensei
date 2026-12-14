@@ -12,16 +12,16 @@
 #include <string>
 #include <vector>
 
+#include <sen/SenNoteTemplates.h>
+
 namespace notes {
 
 /** a template of the list: the name of its file and whether it is in use */
-struct TemplateChoice {
-	std::string name;
-	bool use = false;
-};
+using TemplateChoice = sen::note::TemplateChoice;
 
 struct Settings {
 	std::vector<TemplateChoice> templates;			///< the order of the list and what is checked, as it was stored (see Arrange())
+	std::string defaultTemplate;					///< the file name of the template of a new entry when none is named (empty: the first log in use)
 	std::string fileName = "{{date}}";				///< the pattern of the names of new entries
 	bool frontMatter = true;						///< attributes that the file does not have are taken from the front matter
 	bool tagLabels = true;							///< the tags of an entry are made into labels

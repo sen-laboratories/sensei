@@ -109,6 +109,18 @@ main()
 	CHECK(note.find("# 2026-12-12\n") != std::string::npos);
 	CHECK_STR(notes::WrittenText(note.substr(note.find("\n\n") + 1), thought, log), "");
 
+	// (title and tags that are as the old template made them follow the new one; the person's own stay)
+	const std::string daily2 = "---\ntitle: \"Log {{date:YYYY-MM-DD}}\"\nkind: log\ntags: journal, log\n---\n# Log\n";
+	const std::string evening = "---\ntitle: \"Reflection {{date:YYYY-MM-DD}}\"\nkind: reflection\ntags: journal, reflection\n---\n# Back\n";
+	notes::Values reflect = log;
+	reflect.kind = "reflection";
+	const std::string followed = notes::ApplyTemplate("---\ntitle: \"Log 2026-12-12\"\nkind: log\ntags: journal, log\n---\n# Log\n", daily2, log, evening, reflect);
+	CHECK(followed.find("Reflection 2026-12-12") != std::string::npos);
+	CHECK(followed.find("tags: [journal, reflection]\n") != std::string::npos);
+	const std::string kept = notes::ApplyTemplate("---\ntitle: Mine\nkind: log\ntags: journal, log, garden\n---\n# Log\n", daily2, log, evening, reflect);
+	CHECK(kept.find("title: Mine\n") != std::string::npos);
+	CHECK(kept.find("tags: journal, log, garden\n") != std::string::npos);
+
 	// applied to a note: its own front matter stays, the kind follows, nothing about the template comes along
 	const std::string applied = notes::ApplyTemplate("---\nkind: log\nmood: good\n---\nText.\n", "# x\n", log, thought, plan);
 	CHECK(applied.find("description") == std::string::npos);
@@ -128,6 +140,8 @@ main()
 	CHECK_STR(notes::InfoOf("---\nkind: plan\n---\n").kind, "plan");
 	CHECK_STR(notes::InfoOf("# x\n").kind, "log");
 	CHECK_STR(settings.fileName, "{{date}} journal");
+	notes::ParseSettings("default_template = plan-day.md\ndefault_template = ../x.md\n", &settings);
+	CHECK_STR(settings.defaultTemplate, "plan-day.md");
 	CHECK(!settings.tagLabels);
 	CHECK(settings.lowercase);
 	std::string reason;

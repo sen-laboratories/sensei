@@ -123,6 +123,17 @@ NoteFront(std::string front, const Values& values)
 	return front;
 }
 
+/** the value of @p key in front matter, as one text */
+std::string
+PropertyValue(const std::string& front, const std::string& key)
+{
+	for (const sen::note::Property& property : sen::note::Properties(front)) {
+		if (property.key == key)
+			return property.value;
+	}
+	return std::string();
+}
+
 /** whether the section whose heading is line @p at has only what the template (from line @p in) has in it */
 bool
 IsUntouched(const std::vector<std::string>& lines, size_t at, const std::vector<std::string>& of, size_t in)
@@ -354,9 +365,20 @@ ApplyTemplate(const std::string& note, const std::string& oldTemplate, const Val
 
 	result.front = document.front;
 	const std::string added = wanted.front.empty() ? std::string() : Expand(NoteFront(wanted.front, to), to);
+	// (what is still as the old template made it follows the new one: a title or tags that nobody changed)
+	const sen::note::Document before = sen::note::Split(oldTemplate);
+	const std::string made = before.front.empty() ? std::string() : Expand(NoteFront(before.front, from), from);
 	for (const sen::note::Property& property : sen::note::Properties(added)) {
-		if (property.editable && !sen::note::HasProperty(result.front, property.key))
-			result.front = sen::note::SetProperty(result.front, property.key, property.value);
+		if (!property.editable)
+			continue;
+		if (sen::note::HasProperty(result.front, property.key)) {
+			const std::string now = PropertyValue(result.front, property.key);
+			const bool untouched = (sen::note::HasProperty(made, property.key) && now == PropertyValue(made, property.key))
+				|| (property.key == "title" && now == AutoTitle(from));
+			if (!untouched || now == property.value)
+				continue;
+		}
+		result.front = sen::note::SetProperty(result.front, property.key, property.value);
 	}
 	if (sen::note::HasProperty(result.front, "kind"))
 		result.front = sen::note::SetProperty(result.front, "kind", to.kind);

@@ -8,6 +8,8 @@
 #include <Entry.h>
 #include <String.h>
 
+#include <string>
+
 #include "NoteSettingsForm.h"
 #include "NoteTemplate.h"
 
@@ -28,14 +30,18 @@ public:
 	int32					ExitCode() const { return fExitCode; }
 
 private:
-	/** finds the entry of the day and kind, or makes it, and opens it */
-	status_t				_OpenNote(const char* kind, time_t when, bool open);
+	/**
+	 * Finds the entry of the day, or makes it, and opens it. With @p templateName the entry made with that template (its kind counts); without it the first template in
+	 * use of @p kind; with neither the default template.
+	 */
+	status_t				_OpenNote(const char* kind, const char* templateName, time_t when, bool open);
 	status_t				_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* found);
 	status_t				_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made);
 	status_t				_Sync(const entry_ref& file);
 	void					_Open(const entry_ref& file);
 	/** kNoteTemplate and kNoteMoved: the answer goes to the messenger in the request */
 	void					_Answer(BMessage* message);
+	status_t				_ChooseTemplate(const std::string& kind, std::string* name);
 
 	notes::SettingsProvider	fSettingsProvider;
 	sensei::SettingsSession	fSession;

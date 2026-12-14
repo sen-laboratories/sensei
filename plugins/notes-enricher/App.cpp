@@ -32,7 +32,9 @@
 #include <sen/SenLibrary.h>
 #include <sen/SenMessages.h>
 #include <sen/SenMimeTypes.h>
+#include <sen/SenChoice.h>
 #include <sen/SenNote.h>
+#include <sen/SenNoteTemplates.h>
 #include <sen/SenOntoJournal.h>
 #include <sen/Sensei.h>
 
@@ -181,7 +183,8 @@ App::AboutRequested()
 void
 App::ArgvReceived(int32 argc, char** argv)
 {
-	const char* kind = "log";
+	const char* kind = "";
+	const char* templateName = "";
 	notes::Day day = LocalDay(time(NULL));
 	bool today = false, open = true, sync = false;
 	std::vector<const char*> files;
@@ -190,6 +193,8 @@ App::ArgvReceived(int32 argc, char** argv)
 			today = true;
 		else if (strcmp(argv[i], "--kind") == 0 && i + 1 < argc)
 			kind = argv[++i];
+		else if (strcmp(argv[i], "--template") == 0 && i + 1 < argc)
+			templateName = argv[++i];
 		else if (strcmp(argv[i], "--date") == 0 && i + 1 < argc && notes::ParseDate(argv[i + 1], &day))
 			today = true, i++;
 		else if (strcmp(argv[i], "--no-open") == 0)
@@ -203,14 +208,14 @@ App::ArgvReceived(int32 argc, char** argv)
 	}
 	fCommandLine = true;
 	fHandled = true;
-	if (today && notes::IsKind(kind)) {
+	if (today && (kind[0] == '\0' || notes::IsKind(kind))) {
 		struct tm parts = {};
 		parts.tm_year = day.year - 1900;
 		parts.tm_mon = day.month - 1;
 		parts.tm_mday = day.day;
 		parts.tm_hour = 12;
 		parts.tm_isdst = -1;
-		if (_OpenNote(kind, mktime(&parts), open) != B_OK)
+		if (_OpenNote(kind, templateName, mktime(&parts), open) != B_OK)
 			fExitCode = 1;
 		return;
 	}
@@ -225,7 +230,7 @@ App::ArgvReceived(int32 argc, char** argv)
 		}
 		return;
 	}
-	printf("usage: SenNotes --today | --date YYYY-MM-DD [--kind log|reflection|plan] [--no-open]\n"
+	printf("usage: SenNotes --today | --date YYYY-MM-DD [--kind log|reflection|plan | --template name.md] [--no-open]\n"
 		"       SenNotes --sync note.md...\n");
 	fExitCode = 1;
 }
@@ -279,9 +284,10 @@ App::MessageReceived(BMessage* message)
 		case sensei::cmd::kDailyNote:
 		{
 			fHandled = true;
-			const char* kind = message->GetString("kind", "log");
+			// (the Journal item of the SEN menu: itself the default template, its items one of theirs)
+			const char* kind = message->GetString("kind", "");
 			const int64 when = message->GetInt64("date", (int64) time(NULL));
-			if (_OpenNote(notes::IsKind(kind) ? kind : "log", (time_t) when, true) != B_OK)
+			if (_OpenNote(notes::IsKind(kind) ? kind : "", message->GetString("template", ""), (time_t) when, true) != B_OK)
 				fExitCode = 1;
 			PostMessage(B_QUIT_REQUESTED);
 			break;
@@ -296,7 +302,7 @@ void
 App::ReadyToRun()
 {
 	// (what a launch brings arrives before this: started with nothing, it opens today's entry)
-	if (!fHandled && _OpenNote("log", time(NULL), true) != B_OK)
+	if (!fHandled && _OpenNote("", "", time(NULL), true) != B_OK)
 		fExitCode = 1;
 	if (!fHandled || fCommandLine)
 		PostMessage(B_QUIT_REQUESTED);
@@ -304,9 +310,25 @@ App::ReadyToRun()
 
 
 status_t
-App::_OpenNote(const char* kind, time_t when, bool open)
+App::_OpenNote(const char* kind, const char* templateName, time_t when, bool open)
 {
-	notes::Values values = ValuesFor(LocalDay(when), kind);
+	// the template that the entry is made with, and the kind that goes with it
+	std::string defaultName;
+	const std::vector<sen::note::Template> templates = sen::note::LoadTemplates(&defaultName);
+	const sen::note::Template* chosen = NULL;
+	for (const sen::note::Template& each : templates) {
+		if (templateName[0] != '\0' ? each.name == templateName
+				: (kind[0] != '\0' ? each.use && each.kind == kind : each.name == defaultName)) {
+			chosen = &each;
+			break;
+		}
+	}
+	if (chosen == NULL && templateName[0] != '\0')
+		return B_NAME_NOT_FOUND;
+	const std::string entryKind = chosen != NULL ? chosen->kind : (kind[0] != '\0' ? kind : "log");
+
+	notes::Values values = ValuesFor(LocalDay(when), entryKind);
+	values.templateName = chosen != NULL ? chosen->name : std::string();
 	const notes::Day now = LocalDay(time(NULL));
 	values.day.hour = now.hour;
 	values.day.minute = now.minute;
@@ -349,6 +371,7 @@ App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* 
 	BDirectory directory(&folder);
 
 	// the day and kind that an entry has; one without a date is taken to be what its name says
+	// (and the template: a day may have an entry of each; one that does not say its template counts for its kind)
 	const auto matches = [&values](BEntry& entry, bool named) -> bool {
 		BNode node(&entry);
 		if (!entry.IsFile() || !IsJournalEntry(node))
@@ -357,6 +380,10 @@ App::_FindNote(const entry_ref& folder, const notes::Values& values, entry_ref* 
 		struct tm parts;
 		BString kind("log");
 		node.ReadAttrString(journal::attr::kEntryKind, &kind);
+		BString used;
+		node.ReadAttrString(journal::attr::kTemplateUsed, &used);
+		if (!used.IsEmpty() && !values.templateName.empty() && used != values.templateName.c_str())
+			return false;
 		if (node.ReadAttr(journal::attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)) != (ssize_t) sizeof(date) || gmtime_r(&date, &parts) == NULL)
 			return named;
 		return parts.tm_year + 1900 == values.day.year && parts.tm_mon + 1 == values.day.month && parts.tm_mday == values.day.day && kind == values.kind.c_str();
@@ -380,9 +407,10 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 {
 	notes::Settings settings;
 	notes::LoadSettings(&settings);
-	std::string templateName;
-	const std::string templateText = notes::TemplateText(values.kind, settings, &templateName);
-	values.templateName = templateName;
+	std::string templateText;
+	const std::string templateName = values.templateName;
+	if (templateName.empty() || !sen::note::ReadTemplate(templateName, &templateText))
+		templateText = notes::DefaultTemplate(values.kind);
 	values.title = notes::TitleFor(templateText, values);
 	const std::string text = notes::Render(templateText, values);
 
@@ -422,6 +450,18 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 }
 
 
+/** the tags of the front matter of a note, as one text */
+static std::string
+TagsOf(const std::string& note)
+{
+	for (const sen::note::Property& property : sen::note::Properties(sen::note::Split(note).front)) {
+		if (property.key == "tags")
+			return property.value;
+	}
+	return std::string();
+}
+
+
 void
 App::_Answer(BMessage* message)
 {
@@ -451,22 +491,39 @@ App::_Answer(BMessage* message)
 		const std::string title = message->GetString("title", "");
 
 		// (the title of each is what its template says; a title that was made that way, or by the date alone, follows: one of the person's own stays)
-		std::string templateName;
-		const std::string wanted = notes::TemplateText(values.kind, settings, &templateName);
-		const std::string old = notes::TemplateText(from.kind, settings, &from.templateName);
+		std::string templateName = message->GetString("template", "");
+		if (message->what == sensei::cmd::kNoteTemplate && templateName.empty())
+			result = _ChooseTemplate(values.kind, &templateName);
+		std::string wanted;
+		if (templateName.empty() || !sen::note::ReadTemplate(templateName, &wanted))
+			wanted = notes::TemplateText(values.kind, settings, &templateName);
+		// (the lines of the template that the note was made with are not text of the person)
+		std::string old;
+		from.templateName = message->GetString("fromTemplate", "");
+		if (from.templateName.empty() || !sen::note::ReadTemplate(from.templateName, &old))
+			old = notes::TemplateText(from.kind, settings, &from.templateName);
 		values.templateName = templateName;
 		from.title = notes::TitleFor(old, from);
 		values.title = notes::TitleFor(wanted, values);
 		const bool automatic = title.empty() || title == from.title || title == notes::AutoTitle(from);
 
-		if (message->what == sensei::cmd::kNoteTemplate) {
+		if (result != B_OK) {
+			// (the choice was cancelled)
+		} else if (message->what == sensei::cmd::kNoteTemplate) {
 			const notes::Day now = LocalDay(time(NULL));
 			values.day.hour = now.hour;
 			values.day.minute = now.minute;
 			if (!automatic)
 				values.title = from.title = title;
-			answer.AddString("text", notes::ApplyTemplate(text, old, from, wanted, values).c_str());
+			const std::string applied = notes::ApplyTemplate(text, old, from, wanted, values);
+			answer.AddString("text", applied.c_str());
 			answer.AddString("template", templateName.c_str());
+			// (what the template made of title and tags is in the attributes too: they follow)
+			if (!title.empty() && automatic && values.title != title)
+				answer.AddString("title", values.title.c_str());
+			const std::string tags = TagsOf(applied);
+			if (!tags.empty() && tags != TagsOf(text))
+				answer.AddString("tags", tags.c_str());
 		} else {
 			// only what was made automatically follows: a title or a name of the person's own stays
 			if (!title.empty() && automatic && values.title != title)
@@ -482,6 +539,37 @@ App::_Answer(BMessage* message)
 	}
 	answer.AddInt32("result", result);
 	target.SendMessage(&answer, (BHandler*) NULL, 2000000);
+}
+
+
+/** the template of @p kind that the person takes; with only one in use (or none) there is nothing to ask and @p name stays empty */
+status_t
+App::_ChooseTemplate(const std::string& kind, std::string* name)
+{
+	std::vector<std::string> names;
+	std::vector<sen::Candidate> candidates;
+	for (const sen::note::Template& each : sen::note::LoadTemplates()) {
+		if (!each.use || each.kind != kind)
+			continue;
+		sen::Candidate candidate;
+		candidate.title = sen::note::TemplateLabel(each.name).c_str();
+		// (what it is for, and on the next line what it was made after)
+		const size_t inspired = each.description.find(" (");
+		candidate.subtitle = each.description.substr(0, inspired).c_str();
+		if (inspired != std::string::npos)
+			candidate.detail = each.description.substr(inspired + 2, each.description.find(')', inspired) - inspired - 2).c_str();
+		candidate.score = -1;
+		candidates.push_back(candidate);
+		names.push_back(each.name);
+	}
+	if (candidates.size() < 2)
+		return B_OK;
+	const char* prompt = kind == "reflection" ? "Templates for a reflection" : (kind == "plan" ? "Templates for a plan" : "Templates for a log");
+	const int32 chosen = sen::ChooseCandidate("Choose a template", prompt, candidates);
+	if (chosen < 0)
+		return B_CANCELED;
+	*name = names[chosen];
+	return B_OK;
 }
 
 

@@ -18,6 +18,7 @@
 #include <Roster.h>
 
 #include <sen/SenMessagePath.h>
+#include <sen/SenNoteTemplates.h>
 
 #include "../../common/SettingsText.h"
 #include "core/NoteTemplate.h"
@@ -26,6 +27,9 @@ namespace form = sen::settings::form;
 namespace st = sensei::settingstext;
 
 namespace notes {
+
+using sen::note::ReadTemplate;
+using sen::note::TemplateNames;
 
 namespace {
 
@@ -49,33 +53,6 @@ ReadFileText(const char* path, std::string* text)
 		return false;
 	text->assign(size, '\0');
 	return size == 0 || file.Read(&(*text)[0], size) == size;
-}
-
-/** the folders of templates: the person's own first, then those that the journal brings */
-std::vector<std::string>
-TemplateFolders()
-{
-	std::vector<std::string> folders;
-	BPath path;
-	if (NotesPath(&path, "templates"))
-		folders.push_back(path.Path());
-	const directory_which kData[] = {B_USER_NONPACKAGED_DATA_DIRECTORY, B_USER_DATA_DIRECTORY, B_SYSTEM_NONPACKAGED_DATA_DIRECTORY,
-		B_SYSTEM_DATA_DIRECTORY};
-	for (const directory_which which : kData) {
-		if (find_directory(which, &path) == B_OK && path.Append("sen/ontologies/journal/templates") == B_OK)
-			folders.push_back(path.Path());
-	}
-	return folders;
-}
-
-bool
-ReadTemplate(const std::string& name, std::string* text)
-{
-	for (const std::string& folder : TemplateFolders()) {
-		if (ReadFileText((folder + "/" + name).c_str(), text))
-			return true;
-	}
-	return false;
 }
 
 /** a copy of the template in the person's folder, to be changed there */
@@ -103,25 +80,20 @@ MakeTemplate(const std::string& name, const std::string& kind)
 	return BNodeInfo(&file).SetType("text/markdown");
 }
 
-/** the Markdown files of the folders of the templates */
-std::vector<std::string>
-TemplateNames()
+/** the folder of the person's own templates in the file manager */
+status_t
+OpenTemplateFolder()
 {
-	std::vector<std::string> names;
-	for (const std::string& folder : TemplateFolders()) {
-		BDirectory directory(folder.c_str());
-		BEntry entry;
-		while (directory.InitCheck() == B_OK && directory.GetNextEntry(&entry) == B_OK) {
-			char name[B_FILE_NAME_LENGTH];
-			if (!entry.IsFile() || entry.GetName(name) != B_OK)
-				continue;
-			const std::string file = name;
-			if (file.size() > 3 && file.compare(file.size() - 3, 3, ".md") == 0 && std::find(names.begin(), names.end(), file) == names.end())
-				names.push_back(file);
-		}
-	}
-	std::sort(names.begin(), names.end());
-	return names;
+	BPath folder;
+	if (!NotesPath(&folder, "templates"))
+		return B_ERROR;
+	status_t status = create_directory(folder.Path(), 0755);
+	entry_ref ref;
+	if (status == B_OK)
+		status = get_ref_for_path(folder.Path(), &ref);
+	if (status == B_OK)
+		status = be_roster->Launch(&ref);
+	return status == B_ALREADY_RUNNING ? B_OK : status;
 }
 
 /** `https://www.example.org/a/b` -> `example.org` */
@@ -148,21 +120,20 @@ ToMessage(const Settings& s, BMessage* message)
 			about += (about.empty() ? "Source: " : " Source: ") + info.source;
 		BMessage row;
 		row.AddBool("use", each.use);
-		row.AddString("name", each.name.substr(0, each.name.size() - 3).c_str());
+		row.AddString("name", sen::note::TemplateLabel(each.name).c_str());
 		row.AddString("kind", info.kind.c_str());
 		row.AddString("source", web ? info.source.c_str() : "");
 		row.AddString("file", each.name.c_str());
 		BMessage detail;
 		detail.AddString(form::kUpdateValue, about.c_str());
 		row.AddMessage("about", &detail);
-		BMessage edit;
-		edit.AddBool(form::kUpdateValue, false);
-		edit.AddBool(form::kUpdateDefault, true);
-		row.AddMessage("edit", &edit);
 		message->AddMessage("templates", &row);
 	}
 	message->AddString("about", "");
-	message->AddBool("edit", false);
+	message->AddBool("browse", false);
+	std::string defaultName;
+	sen::note::LoadTemplates(&defaultName);
+	message->AddString("default_template", defaultName.c_str());
 	message->AddString("file_name", s.fileName.c_str());
 	message->AddBool("front_matter", s.frontMatter);
 	message->AddBool("tag_labels", s.tagLabels);
@@ -213,13 +184,13 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 
 	// the list of the templates (as the lists of servers in other settings: a check box, a drag moves a row), and what follows the selected row: its description, the button
 	BMessage list;
-	list.AddString(form::kAttrLabel, "Templates");
-	list.AddString(form::kAttrHelp, "New entries of a kind use the first checked template of that kind. Drag a row to move it.");
+	list.AddString(form::kAttrLabel, "In the Journal menu");
+	list.AddString(form::kAttrHelp, "The checked templates are in the Journal menu of the Deskbar; a kind takes the first of them. Click a name to edit it, drag a row to move it.");
+	list.AddString(form::kAttrGroup, "Templates");
 	list.AddString(form::kAttrKind, form::kKindTable);
 	list.AddBool(form::kAttrReorderable, true);
 	list.AddString(form::kAttrUpdateMsg, kRowCommand);
 	list.AddBool(form::kAttrSelectFirst, true);
-	list.AddString(form::kAttrInvoke, "edit");
 	list.AddInt32(form::kAttrOrder, order++);
 	schema->AddMessage("templates", &list);
 	const struct { const char* name; const char* label; bool readOnly; bool hidden; } columns[] = {
@@ -237,23 +208,42 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 			attributes.AddBool(form::kAttrHidden, true);
 		if (std::string(column.name) == "source")
 			attributes.AddString(form::kAttrKind, form::kKindLink);
+		if (std::string(column.name) == "name") {
+			// (a click on the name opens the template)
+			attributes.AddString(form::kAttrKind, form::kKindLink);
+			attributes.AddBool(form::kAttrAction, true);
+			attributes.AddString(form::kAttrHelp, "Edit this template.");
+		}
 		attributes.AddInt32(form::kAttrOrder, columnOrder++);
 		schema->AddMessage((std::string("templates.") + column.name).c_str(), &attributes);
 	}
-	BMessage edit;
-	edit.AddString(form::kAttrLabel, "Edit");
-	edit.AddString(form::kAttrHelp, "Opens the selected template in a text editor.");
-	edit.AddString(form::kAttrKind, form::kKindButton);
-	edit.AddString(form::kAttrBeside, "templates");
-	edit.AddString(form::kAttrBindToUpdateMsg, kRowCommand);
-	edit.AddInt32(form::kAttrOrder, order++);
-	schema->AddMessage("edit", &edit);
+	BMessage browse;
+	browse.AddString(form::kAttrLabel, "Browse" "\xE2\x80\xA6");
+	browse.AddString(form::kAttrHelp, "Opens the folder of your own templates.");
+	browse.AddString(form::kAttrKind, form::kKindButton);
+	browse.AddString(form::kAttrIcon, "application/x-vnd.Be-directory");
+	browse.AddString(form::kAttrBeside, "templates");
+	browse.AddInt32(form::kAttrOrder, order++);
+	schema->AddMessage("browse", &browse);
 	BMessage about;
 	about.AddString(form::kAttrLabel, "");
 	about.AddString(form::kAttrKind, form::kKindNote);
 	about.AddString(form::kAttrBindToUpdateMsg, kRowCommand);
+	about.AddString(form::kAttrGroup, "Templates");
 	about.AddInt32(form::kAttrOrder, order++);
 	schema->AddMessage("about", &about);
+
+	BMessage fallback;
+	fallback.AddString(form::kAttrLabel, "Default template");
+	fallback.AddString(form::kAttrHelp, "The template of the entry that the Journal menu of the Deskbar itself opens.");
+	fallback.AddString(form::kAttrKind, form::kKindChoice);
+	for (const std::string& name : TemplateNames()) {
+		fallback.AddString(form::kAttrChoices, name.c_str());
+		fallback.AddString(form::kAttrChoiceLabels, sen::note::TemplateLabel(name).c_str());
+	}
+	fallback.AddString(form::kAttrGroup, "Template selection");
+	fallback.AddInt32(form::kAttrOrder, order++);
+	schema->AddMessage("default_template", &fallback);
 
 	BMessage pattern;
 	pattern.AddString(form::kAttrLabel, "File names");
@@ -309,8 +299,19 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 	for (int32 i = 0; changes.GetInfo(B_ANY_TYPE, i, &name, nullptr, nullptr) == B_OK; i++) {
 		const std::string key = name;
 		// (what only follows the selected row)
-		if (key == "about" || key == "edit")
+		if (key == "about")
 			continue;
+		if (key == "browse") {
+			bool pressed = false;
+			if (changes.FindBool(name, &pressed) == B_OK && pressed) {
+				const status_t status = OpenTemplateFolder();
+				if (status != B_OK) {
+					refused->push_back(key);
+					first = status;
+				}
+			}
+			continue;
+		}
 		if (key == "templates") {
 			// the whole list: a row was moved, or the settings were reverted
 			type_code type = 0;
@@ -329,7 +330,7 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 		const int row = RowOf(key, &column);
 		if (row >= 0) {
 			bool set = false;
-			if (row >= (int)before.size() || changes.FindBool(name, &set) != B_OK || (column != "use" && column != "edit.value")) {
+			if (row >= (int)before.size() || changes.FindBool(name, &set) != B_OK || (column != "use" && column != "name")) {
 				refused->push_back(key);
 				if (first == B_OK)
 					first = B_BAD_VALUE;
@@ -339,7 +340,7 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 				list[row].use = set;
 				listChanged = true;
 			} else if (set) {
-				// the button: the template is opened (a copy of the person's own, which counts from now on), nothing is stored
+				// the name was clicked: the template is opened (a copy of the person's own, which counts from now on), nothing is stored
 				const std::string& file = before[row].name;
 				BPath path;
 				entry_ref ref;
