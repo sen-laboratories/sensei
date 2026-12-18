@@ -34,9 +34,9 @@ A template is front matter and text. In its front matter `title` is the title of
 
 Choosing **Journal** itself takes the **default template**, unless a rule fits. The settings have a short table of rules (**+** and **−** add and remove one): a template, a time of day (morning 5–11, daytime 11–17, evening 17–23, night 23–5), a context and a place (the city or country where you are, as the location server Basho tells it). Each condition may be "any". The first rule from the top that fits wins, so drag a row to give it precedence. For a plan in the morning and a reflection in the evening, two rules are enough; the rest of the day gets the default.
 
-## File names
+## Titles and file names
 
-Each template says how its entries are named, in `file_name` of its front matter (**Naming pattern** in the settings, for the selected template). A log is usually named by its date (`{{date}}`), entries of the other kinds by date and kind (`{{date}} ({{kind}})`). The pattern needs `{{date}}`.
+A template says how its entries are titled (`title` in its front matter) and how their files are named (`file_name`); the settings have a field for each (**Title pattern** and **File name pattern**, for the selected template), so the file of an entry need not carry its title. Both start as the word of the kind and the date: `Log {{date}}`, `Plan {{date}}`, `Reflection {{date}}`, `Thought {{date}}`, without dashes or parentheses, so the file `Reflection 2026-12-18.md` has the title *Reflection 2026-12-18*. The pattern of the file name needs `{{date}}`. An empty field brings the usual pattern back.
 
 ## Style
 

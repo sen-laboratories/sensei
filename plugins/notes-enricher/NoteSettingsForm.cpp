@@ -213,6 +213,23 @@ SetTemplateNaming(const std::string& name, const std::string& pattern, std::stri
 }
 
 
+/** changes the pattern of the titles of the entries of a template (empty: the usual one of its kind) */
+status_t
+SetTemplateTitle(const std::string& name, const std::string& pattern, std::string* reason)
+{
+	std::string text;
+	ReadTemplate(name, &text);
+	const std::string wanted = st::Trim(pattern).empty() ? DefaultTitle(InfoOf(text).kind) : st::Trim(pattern);
+	if (!ValidateTitle(wanted, reason))
+		return B_BAD_VALUE;
+	if (wanted == TitlePatternOf(text))
+		return B_OK;
+	sen::note::Document document = sen::note::Split(text);
+	document.front = sen::note::SetProperty(document.front, "title", wanted);
+	return WriteTemplate(name, sen::note::Join(document));
+}
+
+
 /** changes the look that a template says (null: that part stays) */
 status_t
 SetTemplateStyle(const std::string& name, const std::string* font, const std::string* paper)
@@ -264,6 +281,7 @@ ToMessage(const Settings& s, const std::function<std::string(const std::string&)
 		AddPart(&row, "about", about);
 		const sen::note::Style style = sen::note::StyleOf(sen::note::Split(text).front);
 		AddPart(&row, "sample", sample ? sample(each.name) : text);
+		AddPart(&row, "titling", TitlePatternOf(text));
 		AddPart(&row, "naming", NamingOf(text, info.kind));
 		AddPart(&row, "style", FontValue(style));
 		AddPart(&row, "paper", style.background.empty() ? kAny : style.background);
@@ -286,6 +304,7 @@ ToMessage(const Settings& s, const std::function<std::string(const std::string&)
 	}
 	message->AddBool("add_rule", false);
 	message->AddBool("remove_rule", false);
+	message->AddString("titling", "");
 	message->AddString("naming", "");
 	message->AddString("style", "||");
 	message->AddString("paper", kAny);
@@ -407,10 +426,16 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 		field->AddInt32(form::kAttrOrder, order++);
 		schema->AddMessage(name, field);
 	};
+	// (the title of an entry and the name of its file are two patterns: the person may want them apart)
+	BMessage heading;
+	heading.AddString(form::kAttrLabel, "Title pattern:");
+	heading.AddString(form::kAttrHelp, "The title of the entries of this template. Placeholders: {{date}}, {{date:DD.MM.YYYY}}, {{kind}}, {{weekday}}, {{context}}. "
+		"Usual: the word of the kind and the date, as in the file name.");
+	templateField("titling", &heading);
 	BMessage pattern;
-	pattern.AddString(form::kAttrLabel, "Naming pattern:");
-	pattern.AddString(form::kAttrHelp, "The names of the entries of this template. {{date}} is needed, also {{date:DD.MM.YYYY}}, {{kind}}, {{weekday}}, {{context}}. "
-		"Usual: the date for a log, date and kind for the other kinds.");
+	pattern.AddString(form::kAttrLabel, "File name pattern:");
+	pattern.AddString(form::kAttrHelp, "The file names of the entries of this template, without .md. {{date}} is needed, also {{date:DD.MM.YYYY}}, {{kind}}, {{weekday}}, {{context}}. "
+		"Usual: the word of the kind and the date, as in the title.");
 	templateField("naming", &pattern);
 	const char* const kStyleBox = "Template style";
 	BMessage font;
@@ -621,7 +646,7 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 	for (int32 i = 0; changes.GetInfo(B_ANY_TYPE, i, &name, nullptr, nullptr) == B_OK; i++) {
 		const std::string key = name;
 		// (what only follows the selected row)
-		if (key == "about" || key == "naming" || key == "style" || key == "paper" || key == "preview" || key == "apply_style" || key == "remove_rule")
+		if (key == "about" || key == "titling" || key == "naming" || key == "style" || key == "paper" || key == "preview" || key == "apply_style" || key == "remove_rule")
 			continue;
 		if (key == "add_rule") {
 			bool pressed = false;
@@ -673,7 +698,13 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 				const std::string file = each.GetString("file", "");
 				list.push_back({file, each.GetBool("use", false)});
 				// (a revert gives the names and the looks back, too)
-				BMessage naming, font, paper;
+				BMessage titling, naming, font, paper;
+				if (each.FindMessage("titling", &titling) == B_OK) {
+					std::string reason;
+					const status_t status = SetTemplateTitle(file, titling.GetString(form::kUpdateValue, ""), &reason);
+					if (status != B_OK)
+						failed(key, status);
+				}
 				if (each.FindMessage("naming", &naming) == B_OK) {
 					std::string reason;
 					const status_t status = SetTemplateNaming(file, naming.GetString(form::kUpdateValue, ""), &reason);
@@ -722,7 +753,7 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 			continue;
 		}
 		row = RowOf(key, "templates", &column);
-		if (row >= 0 && (column == "naming.value" || column == "style.value" || column == "paper.value")) {
+		if (row >= 0 && (column == "titling.value" || column == "naming.value" || column == "style.value" || column == "paper.value")) {
 			if (row >= (int)before.size()) {
 				failed(key, B_BAD_VALUE);
 				continue;
@@ -733,6 +764,8 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 			std::string reason;
 			if (!changes.HasString(name))
 				status = B_BAD_VALUE;
+			else if (column == "titling.value")
+				status = SetTemplateTitle(file, value, &reason);
 			else if (column == "naming.value")
 				status = SetTemplateNaming(file, value, &reason);
 			else

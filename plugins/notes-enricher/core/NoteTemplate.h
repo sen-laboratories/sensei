@@ -58,11 +58,20 @@ std::string FormatDate(const Day& day, const std::string& format, const Names& n
 /** the text with its placeholders filled in */
 std::string Expand(const std::string& text, const Values& values);
 
-/** the pattern of the names of entries of a kind where the template says none: the date, and for every kind but a log the kind too */
+/** the pattern of the file names of entries of a kind where the template says none: the word of the kind and the date, `Reflection {{date}}`: the same text as the title */
 std::string DefaultNaming(const std::string& kind);
+
+/** the pattern of the titles of entries of a kind where the template says none: the same as DefaultNaming() */
+std::string DefaultTitle(const std::string& kind);
 
 /** whether @p pattern can name entries; else @p reason says why */
 bool ValidateNaming(const std::string& pattern, std::string* reason);
+
+/** whether @p pattern can be the title of entries (a text without quotes and line breaks); else @p reason says why */
+bool ValidateTitle(const std::string& pattern, std::string* reason);
+
+/** the pattern of the titles that a template makes: its `title`, else DefaultTitle() of its kind */
+std::string TitlePatternOf(const std::string& templateText);
 
 /** the pattern of an entry of @p kind made with @p templateText: its `file_name`, if the template is for that kind, else DefaultNaming() */
 std::string NamingOf(const std::string& templateText, const std::string& kind);
@@ -70,7 +79,7 @@ std::string NamingOf(const std::string& templateText, const std::string& kind);
 /** the name of the file of an entry from @p pattern (placeholders, `.md` is added); empty: DefaultNaming() of its kind */
 std::string FileName(const Values& values, const std::string& pattern = std::string());
 
-/** the title that an entry gets by itself: the date, `Plan 2026-12-12`, `Looking back 2026-12-12` */
+/** the title that an entry gets by itself: the word of its kind and the date, `Log 2026-12-12`, `Plan 2026-12-12`, `Reflection 2026-12-12`, `Thought 2026-12-12` */
 std::string AutoTitle(const Values& values);
 
 /** what a template says about itself in its front matter */

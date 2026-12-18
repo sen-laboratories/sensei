@@ -42,14 +42,14 @@ main()
 	// (what is not known and what is not closed stay as they are)
 	CHECK_STR(notes::Expand("{{mood}} and {{date", values), "{{mood}} and {{date");
 
-	CHECK_STR(notes::FileName(values), "2026-12-12.md");
+	CHECK_STR(notes::FileName(values), "Log 2026-12-12.md");
 	values.kind = "plan";
-	CHECK_STR(notes::FileName(values), "2026-12-12 (plan).md");
+	CHECK_STR(notes::FileName(values), "Plan 2026-12-12.md");
 	CHECK_STR(notes::TemplateFileName("log"), "log-productivity.md");
 	CHECK_STR(notes::TemplateFileName("reflection"), "reflection-evening.md");
 	CHECK_STR(notes::TemplateFileName("spark"), "creative-thought.md");
 	CHECK(notes::IsKind("spark"));
-	CHECK_STR(notes::DefaultNaming("spark"), "{{date}} ({{kind}})");
+	CHECK_STR(notes::DefaultNaming("spark"), "Thought {{date}}");
 	CHECK(!notes::DefaultTemplate("spark").empty());
 	CHECK_STR(notes::Render(notes::DefaultTemplate("log"), values), "# Saturday, 12 December 2026\n\n");
 	values.longDate = "Samstag, 12. Dezember 2026";
@@ -69,13 +69,26 @@ main()
 	CHECK_STR(notes::FileName(values, "Week {{date}}"), "Week 2026-12-12.md");
 
 	// the pattern of a template: its own for its kind, else the usual one of the kind
-	CHECK_STR(notes::DefaultNaming("log"), "{{date}}");
-	CHECK_STR(notes::DefaultNaming("reflection"), "{{date}} ({{kind}})");
+	CHECK_STR(notes::DefaultNaming("log"), "Log {{date}}");
+	CHECK_STR(notes::DefaultNaming("reflection"), "Reflection {{date}}");
+	// (the file name and the title are alike until the person says otherwise, and have no dash and no parentheses)
+	for (const char* kind : {"log", "reflection", "plan", "spark"}) {
+		CHECK_STR(notes::DefaultTitle(kind), notes::DefaultNaming(kind));
+		values.kind = kind;
+		CHECK_STR(notes::FileName(values), notes::AutoTitle(values) + ".md");
+		CHECK(notes::DefaultNaming(kind).find_first_of("()") == std::string::npos && notes::DefaultNaming(kind).find("\xE2\x80\x94") == std::string::npos);
+	}
+	values.kind = "plan";
 	const std::string named = "---\nkind: plan\nfile_name: \"Week {{date}}\"\n---\nx\n";
 	CHECK_STR(notes::NamingOf(named, "plan"), "Week {{date}}");
-	CHECK_STR(notes::NamingOf(named, "log"), "{{date}}");
-	CHECK_STR(notes::NamingOf("---\nkind: plan\nfile_name: a/{{date}}\n---\n", "plan"), "{{date}} ({{kind}})");
-	CHECK_STR(notes::NamingOf("", "plan"), "{{date}} ({{kind}})");
+	CHECK_STR(notes::NamingOf(named, "log"), "Log {{date}}");
+	CHECK_STR(notes::NamingOf("---\nkind: plan\nfile_name: a/{{date}}\n---\n", "plan"), "Plan {{date}}");
+	CHECK_STR(notes::NamingOf("", "plan"), "Plan {{date}}");
+	// the pattern of the titles, kept apart from that of the file names
+	CHECK_STR(notes::TitlePatternOf("---\nkind: plan\ntitle: \"Week {{date}}\"\nfile_name: \"W {{date}}\"\n---\nx\n"), "Week {{date}}");
+	CHECK_STR(notes::TitlePatternOf("---\nkind: spark\n---\nx\n"), "Thought {{date}}");
+	CHECK_STR(notes::TitlePatternOf(""), "Log {{date}}");
+	CHECK(notes::ValidateTitle("Week {{date}}, no. 3", nullptr) && !notes::ValidateTitle("Say \"hi\"", nullptr) && !notes::ValidateTitle("a\nb", nullptr));
 	// (it is about the template: a note does not get it)
 	CHECK(notes::Render(named, values).find("file_name") == std::string::npos);
 
@@ -116,7 +129,7 @@ main()
 	CHECK_STR(notes::InfoOf(thought).description, "For open notes (loose: structure).");
 	CHECK_STR(notes::InfoOf(thought).source, "https://example.org/templates/a");
 	CHECK_STR(notes::TitleFor(thought, log), "Thought - 2026-12-12");
-	CHECK_STR(notes::TitleFor("# no front matter\n", log), "2026-12-12");
+	CHECK_STR(notes::TitleFor("# no front matter\n", log), "Log 2026-12-12");
 
 	const std::string note = notes::Render(thought, log);
 	CHECK(note.find("description") == std::string::npos);

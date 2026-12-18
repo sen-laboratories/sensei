@@ -238,10 +238,52 @@ Expand(const std::string& text, const Values& values)
 }
 
 
+namespace {
+
+/** the word that names an entry of a kind in its title and its file name */
+const char*
+KindWord(const std::string& kind)
+{
+	if (kind == "reflection")
+		return "Reflection";
+	if (kind == "plan")
+		return "Plan";
+	return kind == "spark" ? "Thought" : "Log";
+}
+
+}	// namespace
+
+
 std::string
 DefaultNaming(const std::string& kind)
 {
-	return kind != "log" && IsKind(kind) ? "{{date}} ({{kind}})" : "{{date}}";
+	return std::string(KindWord(kind)) + " {{date}}";
+}
+
+
+std::string
+DefaultTitle(const std::string& kind)
+{
+	return DefaultNaming(kind);
+}
+
+
+bool
+ValidateTitle(const std::string& pattern, std::string* reason)
+{
+	if (pattern.find_first_of("\n\r\"") == std::string::npos)
+		return true;
+	if (reason != nullptr)
+		*reason = "a quote or a line break cannot be in a title";
+	return false;
+}
+
+
+std::string
+TitlePatternOf(const std::string& templateText)
+{
+	const std::string own = Field(templateText, "title");
+	return own.empty() ? DefaultTitle(InfoOf(templateText).kind) : own;
 }
 
 
@@ -285,14 +327,7 @@ FileName(const Values& values, const std::string& pattern)
 std::string
 AutoTitle(const Values& values)
 {
-	const std::string date = FormatDate(values.day, "YYYY-MM-DD", values.names);
-	if (values.kind == "plan")
-		return "Plan " + date;
-	if (values.kind == "reflection")
-		return "Looking back " + date;
-	if (values.kind == "spark")
-		return "Thought " + date;
-	return date;
+	return std::string(KindWord(values.kind)) + " " + FormatDate(values.day, "YYYY-MM-DD", values.names);
 }
 
 
