@@ -32,7 +32,7 @@ A template is front matter and text. In its front matter `title` is the title of
 
 ## Which template an entry gets
 
-Choosing **Journal** itself takes the **default template**, unless a rule fits. The settings have a short table of rules (**+** and **−** add and remove one): a template, a time of day (morning 5–11, daytime 11–17, evening 17–23, night 23–5), a context and a place (the city or country where you are, as the location server Basho tells it). Each condition may be "any". The first rule from the top that fits wins, so drag a row to give it precedence. For a plan in the morning and a reflection in the evening, two rules are enough; the rest of the day gets the default.
+Choosing **Journal** itself takes the **default template**, unless a rule fits. The settings have a short table of rules (**+** and **−** add and remove one): a template, a time of day (morning 5–11, daytime 11–17, evening 17–23, night 23–5), a context and a place (the city or country where you are, as the location server Basho tells it; offered only where Basho is installed). Each condition may be "any". The first rule from the top that fits wins, so drag a row to give it precedence. For a plan in the morning and a reflection in the evening, two rules are enough; the rest of the day gets the default. The conditions only choose the template: the entry is saved in the journal of the current context either way, it is not linked to the place, and nothing happens by itself when the context or the place changes.
 
 ## Titles and file names
 

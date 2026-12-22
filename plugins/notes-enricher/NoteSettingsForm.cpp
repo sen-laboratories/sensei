@@ -18,6 +18,7 @@
 #include <Path.h>
 #include <Roster.h>
 
+#include <location/Location.h>
 #include <location/LocationClient.h>
 
 #include <sen/SenContexts.h>
@@ -302,6 +303,7 @@ ToMessage(const Settings& s, const std::function<std::string(const std::string&)
 		row.AddString("place", any(each.place).c_str());
 		message->AddMessage("rules", &row);
 	}
+	message->AddString("rules_note", "A rule only chooses the template. The entry is always saved in the journal of the current context.");
 	message->AddBool("add_rule", false);
 	message->AddBool("remove_rule", false);
 	message->AddString("titling", "");
@@ -354,7 +356,14 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	ToMessage(current, sample, settings);
 	ToMessage(Settings(), sample, defaults);
 
-	if (!fPlaceAsked) {
+	// (the location server Basho is not required by this plugin: places are offered only where it is installed)
+	entry_ref locationServer;
+	const bool hasLocation = be_roster->FindApp(LOCATION_SERVER_SIGNATURE, &locationServer) == B_OK;
+	const bool hasPlaceRule = std::any_of(current.rules.begin(), current.rules.end(), [](const sen::note::TemplateRule& each) { return !each.place.empty(); });
+	if (!hasLocation && hasPlaceRule)
+		settings->ReplaceString("rules_note", "Basho is not installed, so a rule with a place never fits. The entry is always saved in the journal of the current context.");
+
+	if (hasLocation && !fPlaceAsked) {
 		fPlaceAsked = true;
 		LocationClient client;
 		BMessage fix;
@@ -495,9 +504,15 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	schema->AddMessage("default_template", &fallback);
 
 	// which template is taken at which time, in which context and where: a row for each rule, the first that fits wins
+	BMessage rulesNote;
+	rulesNote.AddString(form::kAttrLabel, "");
+	rulesNote.AddString(form::kAttrKind, form::kKindNote);
+	rulesNote.AddString(form::kAttrGroup, "Template selection");
+	rulesNote.AddInt32(form::kAttrOrder, order++);
+	schema->AddMessage("rules_note", &rulesNote);
 	BMessage rules;
 	rules.AddString(form::kAttrLabel, "Rules");
-	rules.AddString(form::kAttrHelp, "Choosing Journal in the Deskbar takes the template of the first rule that fits now, else the default template. Drag a row to move it.");
+	rules.AddString(form::kAttrHelp, "Choosing Journal in the Deskbar takes the template of the first rule that fits at that moment, else the default template. Drag a row to move it.");
 	rules.AddString(form::kAttrKind, form::kKindTable);
 	rules.AddBool(form::kAttrReorderable, true);
 	rules.AddString(form::kAttrNewButton, "add_rule");
@@ -507,27 +522,31 @@ SettingsProvider::Describe(BMessage* settings, BMessage* schema, BMessage* defau
 	schema->AddMessage("rules", &rules);
 
 	BMessage templateColumn, whenColumn, contextColumn, placeColumn;
-	templateColumn.AddString(form::kAttrLabel, "Template");
+	templateColumn.AddString(form::kAttrLabel, "Use template");
 	for (const std::string& name : TemplateNames()) {
 		templateColumn.AddString(form::kAttrChoices, name.c_str());
 		templateColumn.AddString(form::kAttrChoiceLabels, sen::note::TemplateLabel(name).c_str());
 	}
-	whenColumn.AddString(form::kAttrLabel, "Time");
+	whenColumn.AddString(form::kAttrLabel, "At time");
 	choice(&whenColumn, kAny, "Any time");
 	choice(&whenColumn, "morning", "Morning (5\xE2\x80\x93" "11)");
 	choice(&whenColumn, "day", "Daytime (11\xE2\x80\x93" "17)");
 	choice(&whenColumn, "evening", "Evening (17\xE2\x80\x93" "23)");
 	choice(&whenColumn, "night", "Night (23\xE2\x80\x93" "5)");
-	contextColumn.AddString(form::kAttrLabel, "Context");
+	contextColumn.AddString(form::kAttrLabel, "In context");
+	contextColumn.AddString(form::kAttrHelp, "The rule fits only while this is the current context.");
 	choice(&contextColumn, kAny, "Any context");
 	std::vector<std::string> contexts;
 	std::string currentContext;
 	sen::contexts::List(&contexts, &currentContext);
 	for (const std::string& name : contexts)
 		choice(&contextColumn, name, name);
-	placeColumn.AddString(form::kAttrLabel, "Place");
-	placeColumn.AddString(form::kAttrHelp, "The city and country where you are now can be chosen (as the location server tells them).");
+	placeColumn.AddString(form::kAttrLabel, "At place");
+	placeColumn.AddString(form::kAttrHelp, "The rule fits only while you are there. Your current city and country are offered, as the location server tells them.");
 	choice(&placeColumn, kAny, "Anywhere");
+	// (a rule that has a place already keeps its column, so that it can be changed)
+	if (!hasLocation && !hasPlaceRule)
+		placeColumn.AddBool(form::kAttrHidden, true);
 	std::vector<std::string> places;
 	const auto place = [&places](const std::string& value) {
 		if (!value.empty() && std::find(places.begin(), places.end(), value) == places.end())
@@ -646,7 +665,7 @@ SettingsProvider::Apply(const BMessage& changes, std::vector<std::string>* refus
 	for (int32 i = 0; changes.GetInfo(B_ANY_TYPE, i, &name, nullptr, nullptr) == B_OK; i++) {
 		const std::string key = name;
 		// (what only follows the selected row)
-		if (key == "about" || key == "titling" || key == "naming" || key == "style" || key == "paper" || key == "preview" || key == "apply_style" || key == "remove_rule")
+		if (key == "about" || key == "rules_note" || key == "titling" || key == "naming" || key == "style" || key == "paper" || key == "preview" || key == "apply_style" || key == "remove_rule")
 			continue;
 		if (key == "add_rule") {
 			bool pressed = false;
