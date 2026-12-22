@@ -43,6 +43,7 @@ public:
 private:
 	bool _Hunt(const PersonProfile& profile, bool automatic, const std::vector<std::string>& services, std::vector<HuntHit>* chosen, bool* cancelled);
 	void _BestPhoto(PersonProfile* profile, const HuntHit& hit);
+	bool _CompletePhotoCredit(const entry_ref& file);
 
 	HttpFetcher fHttp;
 	BString fHuntNote;					///< why a search for the person took nobody (--auto and nothing confirms the name), for the summary

@@ -74,6 +74,13 @@ public:
 	/** `a b` as `a%20b`: for the query of an address. */
 	static std::string UrlEncode(const std::string& text);
 
+	/** The name of the file at Wikimedia Commons that a picture address is of (`.../Special:FilePath/Ada_Lovelace.jpg?width=512`, `upload.wikimedia.org/...`); empty for any other. */
+	static std::string CommonsFileOf(const std::string& url);
+	/** The address that says who made a file of Commons and under which licence it is. */
+	static std::string CommonsInfoUrl(const std::string& file);
+	/** `Jane Doe (Wikimedia Commons)` and `CC BY-SA 4.0` from the answer of CommonsInfoUrl(); false if the answer has neither. */
+	static bool ParseCommonsCredit(const std::string& json, std::string* credit, std::string* license);
+
 	static bool ParseBlueskySearch(const std::string& json, std::vector<HuntHit>* hits);
 	static bool ParseBlueskyProfile(const std::string& json, HuntHit* hit);
 	static bool ParseMastodonSearch(const std::string& json, const std::string& host, std::vector<HuntHit>* hits);

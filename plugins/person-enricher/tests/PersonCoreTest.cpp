@@ -944,6 +944,28 @@ main()
 		CHECK(two2[0] == 40 && two2[4] == 160);		// ((0 + 50 + half of 100) / 2.5; (half of 100 + 150 + 200) / 2.5)
 	}
 
+	// ---- the credit of a picture of Wikimedia Commons
+	{
+		using robin::Hunter;
+		CHECK(Hunter::CommonsFileOf("https://commons.wikimedia.org/wiki/Special:FilePath/Ada_Lovelace.jpg?width=512") == "Ada_Lovelace.jpg");
+		CHECK(Hunter::CommonsFileOf("https://commons.wikimedia.org/wiki/Special:FilePath/Ren%C3%A9%20X.jpg") == "Ren\xC3\xA9 X.jpg");
+		CHECK(Hunter::CommonsFileOf("https://upload.wikimedia.org/wikipedia/commons/a/ab/Name.jpg") == "Name.jpg");
+		CHECK(Hunter::CommonsFileOf("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Name.jpg/250px-Name.jpg") == "Name.jpg");
+		CHECK(Hunter::CommonsFileOf("https://avatars.githubusercontent.com/u/1").empty());
+		CHECK(Hunter::CommonsInfoUrl("Ada Lovelace.jpg").find("titles=File%3AAda%20Lovelace.jpg") != std::string::npos);
+
+		std::string credit, license;
+		CHECK(Hunter::ParseCommonsCredit("{\"query\":{\"pages\":{\"1\":{\"imageinfo\":[{\"extmetadata\":{\"Artist\":{\"value\":\"<a href=\\\"x\\\">Jane  &amp; Joe</a>\\n\"},"
+			"\"LicenseShortName\":{\"value\":\"CC BY-SA 4.0\"}}}]}}}}", &credit, &license));
+		CHECK(credit == "Jane & Joe (Wikimedia Commons)" && license == "CC BY-SA 4.0");
+		CHECK(Hunter::ParseCommonsCredit("{\"query\":{\"pages\":{\"1\":{\"imageinfo\":[{\"extmetadata\":{\"LicenseShortName\":{\"value\":\"Public domain\"}}}]}}}}", &credit, &license));
+		CHECK(credit == "Wikimedia Commons" && license == "Public domain");
+		CHECK(Hunter::ParseCommonsCredit("{\"query\":{\"pages\":{\"1\":{\"imageinfo\":[{\"extmetadata\":{\"Artist\":{\"value\":\"<bdi>Unknown author<span style=\\\"display: none;\\\">Unknown author</span></bdi>\"}}}]}}}}", &credit, &license));
+		CHECK(credit == "Unknown author (Wikimedia Commons)");
+		CHECK(!Hunter::ParseCommonsCredit("{\"query\":{\"pages\":{\"-1\":{\"missing\":\"\"}}}}", &credit, &license));
+		CHECK(!Hunter::ParseCommonsCredit("not json", &credit, &license));
+	}
+
 	std::printf("Completed %d checks: %d failure(s).\n", sChecks, sFailures);
 	return sFailures == 0 ? 0 : 1;
 }

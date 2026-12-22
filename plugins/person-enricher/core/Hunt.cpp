@@ -164,6 +164,118 @@ Hunter::Hunter(PersonEnricher::HttpGetFunc httpGet, const Settings& settings)
 }
 
 
+// ---- pictures of Wikimedia Commons: who made them and on what terms
+
+namespace {
+
+std::string
+UrlDecode(const std::string& text)
+{
+	std::string out;
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] == '%' && i + 2 < text.size() && std::isxdigit((unsigned char)text[i + 1]) && std::isxdigit((unsigned char)text[i + 2])) {
+			out.push_back((char)std::stoi(text.substr(i + 1, 2), nullptr, 16));
+			i += 2;
+		} else
+			out.push_back(text[i]);
+	}
+	return out;
+}
+
+// the text of a value of the metadata of Commons, which is HTML: no tags, no line breaks, the common entities as characters
+std::string
+PlainText(const std::string& html)
+{
+	// (Commons writes some names a second time in an element that is not shown)
+	std::string shown = html;
+	for (size_t at; (at = shown.find("display: none")) != std::string::npos;) {
+		const size_t open = shown.rfind('<', at), inside = shown.find('>', at);
+		if (open == std::string::npos || inside == std::string::npos)
+			break;
+		const std::string element = shown.substr(open + 1, shown.find_first_of(" >", open + 1) - open - 1);
+		const size_t close = shown.find("</" + element + ">", inside);
+		shown.erase(open, close == std::string::npos ? inside + 1 - open : close + element.size() + 3 - open);
+	}
+	std::string text;
+	bool tag = false;
+	for (char c : shown) {
+		if (c == '<')
+			tag = true;
+		else if (c == '>')
+			tag = false;
+		else if (!tag)
+			text.push_back(c == '\n' || c == '\t' || c == '\r' ? ' ' : c);
+	}
+	static const char* const kEntities[][2] = {{"&nbsp;", " "}, {"&quot;", "\""}, {"&#039;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
+	for (const auto& entity : kEntities) {
+		for (size_t at = 0; (at = text.find(entity[0], at)) != std::string::npos; at += std::strlen(entity[1]))
+			text.replace(at, std::strlen(entity[0]), entity[1]);
+	}
+	std::string single;
+	for (char c : text) {
+		if (c != ' ' || (!single.empty() && single.back() != ' '))
+			single.push_back(c);
+	}
+	while (!single.empty() && single.back() == ' ')
+		single.pop_back();
+	return single;
+}
+
+}	// namespace
+
+std::string
+Hunter::CommonsFileOf(const std::string& url)
+{
+	std::string path = url.substr(0, url.find_first_of("?#"));
+	const size_t filePath = path.find("commons.wikimedia.org/wiki/Special:FilePath/");
+	const size_t upload = path.find("upload.wikimedia.org/wikipedia/commons/");
+	if (filePath != std::string::npos)
+		return UrlDecode(path.substr(path.find("FilePath/") + 9));
+	if (upload == std::string::npos)
+		return std::string();
+	// `.../commons/a/ab/Name.jpg`, a smaller copy `.../commons/thumb/a/ab/Name.jpg/250px-Name.jpg`
+	if (path.find("/commons/thumb/") != std::string::npos)
+		path.resize(path.rfind('/'));
+	return UrlDecode(path.substr(path.rfind('/') + 1));
+}
+
+std::string
+Hunter::CommonsInfoUrl(const std::string& file)
+{
+	return "https://commons.wikimedia.org/w/api.php?action=query&titles=" + UrlEncode("File:" + file) + "&prop=imageinfo&iiprop=extmetadata&format=json";
+}
+
+bool
+Hunter::ParseCommonsCredit(const std::string& body, std::string* credit, std::string* license)
+{
+	const nlohmann::json answer = nlohmann::json::parse(body, nullptr, false);
+	if (!answer.is_object() || !answer.contains("query") || !answer["query"].is_object() || !answer["query"].contains("pages"))
+		return false;
+	for (const auto& page : answer["query"]["pages"]) {
+		if (!page.is_object() || !page.contains("imageinfo") || !page["imageinfo"].is_array() || page["imageinfo"].empty())
+			continue;
+		const nlohmann::json& info = page["imageinfo"][0];
+		if (!info.is_object() || !info.contains("extmetadata") || !info["extmetadata"].is_object())
+			continue;
+		auto value = [&info](const char* name) {
+			const nlohmann::json& meta = info["extmetadata"];
+			if (!meta.contains(name) || !meta[name].is_object() || !meta[name].contains("value") || !meta[name]["value"].is_string())
+				return std::string();
+			return PlainText(meta[name]["value"].get<std::string>());
+		};
+		std::string maker = value("Artist");
+		if (maker.empty())
+			maker = value("Credit");
+		*license = value("LicenseShortName");
+		if (maker.empty() && license->empty())
+			return false;
+		*credit = maker.empty() ? std::string("Wikimedia Commons") : maker + " (Wikimedia Commons)";
+		return true;
+	}
+	return false;
+}
+
+
 // ---- handles, names, scores
 
 std::string

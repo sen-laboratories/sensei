@@ -8,6 +8,7 @@
 #include <Alert.h>
 #include <Bitmap.h>
 #include <DataIO.h>
+#include <Node.h>
 #include <TranslationUtils.h>
 #include <fs_attr.h>
 
@@ -20,6 +21,7 @@
 #include <sen/Sen.h>
 #include <sen/SenAbout.h>
 #include <sen/SenChoice.h>
+#include <sen/SenOntoPeople.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
 
@@ -530,6 +532,31 @@ App::_BestPhoto(PersonProfile* profile, const HuntHit& hit)
 }
 
 
+// A photo of Wikimedia Commons is used on the terms of its licence, which ask for the name of who made it: both are written beside the picture where the file does not say them yet.
+// Returns true if something was written.
+bool
+App::_CompletePhotoCredit(const entry_ref& file)
+{
+	namespace attr = sen::onto::people::attr;
+	BNode node(&file);
+	BString image, license, credit;
+	if (node.InitCheck() != B_OK || node.ReadAttrString(attr::kImage, &image) != B_OK)
+		return false;
+	const std::string name = Hunter::CommonsFileOf(image.String());
+	if (name.empty() || (node.ReadAttrString(attr::kPhotoLicense, &license) == B_OK && !license.IsEmpty()))
+		return false;
+	std::string data, maker, terms;
+	int status = 0;
+	if (!fHttp.Get(Hunter::CommonsInfoUrl(name), "application/json", kProfileCacheSeconds, &data, &status)
+		|| !Hunter::ParseCommonsCredit(data, &maker, &terms) || terms.empty())
+		return false;
+	// (a credit that the user wrote stays; the name of the service alone is no credit)
+	if (node.ReadAttrString(attr::kPhotoCredit, &credit) != B_OK || credit.IsEmpty() || credit == ServiceName("wikidata"))
+		node.WriteAttr(attr::kPhotoCredit, B_STRING_TYPE, 0, maker.c_str(), maker.size() + 1);
+	return node.WriteAttr(attr::kPhotoLicense, B_STRING_TYPE, 0, terms.c_str(), terms.size() + 1) > 0;
+}
+
+
 status_t
 App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summary)
 {
@@ -546,6 +573,7 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summar
 	fHuntNote.SetTo("");
 	fSettings = Settings();
 	LoadSettings(&fSettings);
+	const bool credited = _CompletePhotoCredit(file);		// (a photo that the file has from before)
 	PersonEnricher enricher(fHttp.Function(), fSettings);
 	enricher.SetPhotoJudge([](const std::string& image) { return PictureSide(image); });		// (the best photo is the largest)
 	// the services of the list, in its order: for the accounts that the file names
@@ -582,6 +610,10 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summar
 	}
 
 	if (!enriched && !hunted) {
+		if (credited) {
+			sensei::Notify("SEN Robin", "Photo credit added", "Who made the photo and under which licence it is.", true, &file);
+			return B_OK;
+		}
 		BString text(PersonEnricher::Explain(profile, fSettings).c_str());
 		if (!hunted && !fSettings.HuntServices().empty() && (!profile.name.empty() || !profile.nick.empty())) {
 			text.SetTo("Searched ");
@@ -604,6 +636,8 @@ App::EnrichOne(const entry_ref& file, bool wipe, bool automatic, BString* summar
 		sensei::Notify("SEN Robin", "Person not enriched", "Could not write attributes to person file.", false);
 		return result;
 	}
+
+	_CompletePhotoCredit(file);		// (a photo that was found now)
 
 	entry_ref current = file;
 	if (renameFile) {
