@@ -1,13 +1,21 @@
 # BERT, the SEN Book Enrichment Tool
 
-Grabs the metadata of a book from OpenLibrary, and the people who wrote it.
+Grabs the metadata of a book from OpenLibrary and OpenAlex, and the people who wrote it.
 
 **The book.** The attributes (title, authors, ISBN, pages, publisher, subjects...) and the cover as the thumbnail (`Media:Thumbnail`) are written to the file, which is named after the title if it had no
-title. If OpenLibrary finds **more than one book** (up to 20), the user chooses in a window (`sen::ChooseCandidate`, sento): the best first, rated by the rank of OpenLibrary (35%), how close the title is to
-the one asked for (30%), how complete the entry is (20%) and how well known the book is (15%, editions and readers). `bert --auto <file>` takes the best without asking (for scripts); cancelling the window
-changes nothing.
+title. If **more than one book** is found, the user chooses in a window (`sen::ChooseCandidate`, sento): the best first, rated by the rank of the service (35%), how close the title is to
+the one asked for (30%), how complete the entry is (20%) and how well known the book is (15%, editions, readers or citations). `bert --auto <file>` takes the best without asking (for scripts); cancelling
+the window changes nothing.
 
-**The authors** are made all in one place (`Authors.cpp`), from the keys that OpenLibrary gives for the book, so nothing has to be found again afterwards. For each author:
+**Two sources.** OpenLibrary is asked with the title without its subtitle, the author and the language. OpenAlex, which has many books of university presses and scholarly editions, is asked for the title and the
+author as well (`OpenAlexBooks.cpp`); what both know becomes one answer, which gains the publisher or language that OpenLibrary lacks and the addresses at OpenAlex and of the DOI (`schema:sameAs`). OpenAlex has no
+ISBN and no cover, and no key for its authors: those people are made from their names. It is given the address and the key of `paperboy.settings`, if there are any.
+
+**Editions.** OpenLibrary answers for a *work*, with the ISBNs, publishers, languages and formats of all its editions. What is of one edition is written only if it is certain: a value that the
+file has and the answer confirms, or a list with one entry (two for ISBN, the 10 and 13 digit form); otherwise the file keeps what it has. The date is that of the first publication. **Enrich** only fills
+what is missing (a picture and a title that the file has stay); **Enrich (Overwrite)** (`-w`) replaces.
+
+**The authors** are made all in one place (`Authors.cpp`), from the keys that OpenLibrary gives for the book (or from the names alone), so nothing has to be found again afterwards. For each author:
 
 * the author is looked up (`authors/<key>.json`): name, birthday, biography, photo;
 * a **person** (`entity/x-vnd.sen-labs.entity.person`) is made as a file next to the book, named after the author: `foaf:name`, `schema:birthDate`, `dc:description` (the biography) and the key

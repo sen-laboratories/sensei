@@ -15,7 +15,7 @@
 
 #define BOOK_MIME_TYPE          sen::onto::books::mime::kBook
 
-#define API_BASE_URL            "http://openlibrary.org/"
+#define API_BASE_URL            "https://openlibrary.org/"
 #define API_AUTHORS_URL         API_BASE_URL "authors/$id.json"
 #define API_AUTHOR_IMG_URL      "https://covers.openlibrary.org/a/id/$photoId-$size.jpg"
 #define API_COVER_URL           "https://covers.openlibrary.org/b/id/$coverId-$size.jpg"
@@ -47,6 +47,8 @@ private:
     // query handling
     status_t            ChooseBook(const BMessage& books, const BString& wanted, int32* chosen);
     status_t            FetchCover(const char* coverId, std::string* coverImage);
+    // puts the books of OpenAlex to those of OpenLibrary: what both know becomes one answer
+    void                AddOpenAlexBooks(const std::string& title, const std::string& author, BMessage* books);
 
     void                ShowError(const char* message);
     void                PrintUsage(const char* errorMsg = NULL);
@@ -55,6 +57,7 @@ private:
     bool                fOverwrite;
     bool                fAuto;          // take the best book without asking
     BString             fWanted;        // the title that the last lookup asked for (for the message when nothing is found)
+    BString             fSource;        // where the book that was taken comes from (OpenLibrary, OpenAlex or both)
     BStringList         fAuthorKeys;    // the authors of the book that was found (OpenLibrary keys, and the names in the same order)
     BStringList         fAuthorNames;
     std::vector<std::string> fSubjects;     // the subjects of the book that was found, as OpenLibrary lists them (the topics are made of these, see BookSubjects.h)

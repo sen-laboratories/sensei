@@ -143,7 +143,7 @@ status_t MappingUtil::MapMsgToAttrs(const BMessage *attrMsg, entry_ref* targetRe
 
             if (result == B_OK && dataSize > 0) {
                 // check for internal file name attribute and rename file if different
-                if (strncmp(key, sensei::key::kName, strlen(sensei::key::kName)) == 0) {
+                if (strcmp(key, sensei::key::kName) == 0) {
                 	BString fileName((const char*) data, strnlen((const char*) data, dataSize));
                 	fileName.Trim();
                 	fileName.ReplaceAll('/', '-');	// (a name cannot hold a path)

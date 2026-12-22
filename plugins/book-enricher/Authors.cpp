@@ -25,6 +25,7 @@
 
 #include "App.h"
 #include "../../common/BaseEnricher.h"
+#include "../../common/ComposedText.h"
 #include "../../common/EntityFile.h"
 #include "../../common/ThumbnailUtil.h"
 
@@ -115,11 +116,10 @@ AuthorMaker::MakeAuthors(const entry_ref& book, const BStringList& keys, const B
 	int32 made = 0;
 	for (int32 index = 0; index < keys.CountStrings(); index++) {
 		const BString& key = keys.StringAt(index);
-		if (key.IsEmpty())
-			continue;
 
+		// (without a key, as for a book of OpenAlex, there is nothing to look up: the name is all)
 		BMessage author;
-		status_t result = Fetch(key.String(), &author);
+		status_t result = key.IsEmpty() ? B_OK : Fetch(key.String(), &author);
 		if (result != B_OK) {
 			printf("could not look up the author %s, skipping: %s\n", key.String(), strerror(result));
 			continue;
@@ -130,6 +130,8 @@ AuthorMaker::MakeAuthors(const entry_ref& book, const BStringList& keys, const B
 			name = names.StringAt(index);
 		if (name.IsEmpty())
 			name = key;
+		if (name.IsEmpty())
+			continue;
 
 		entry_ref person;
 		bool created = false;
@@ -138,7 +140,7 @@ AuthorMaker::MakeAuthors(const entry_ref& book, const BStringList& keys, const B
 			printf("could not make the author %s, skipping: %s\n", name.String(), strerror(result));
 			continue;
 		}
-		printf("%s author '%s' (%s)...\n", created ? "making" : "updating", name.String(), key.String());
+		printf("%s author '%s' %s...\n", created ? "making" : "updating", name.String(), key.IsEmpty() ? "(by name)" : key.String());
 
 		WriteAttributes(person, author, name, key.String());
 
@@ -147,7 +149,10 @@ AuthorMaker::MakeAuthors(const entry_ref& book, const BStringList& keys, const B
 		BMessage photos;
 		if (author.FindMessage("photos", &photos) == B_OK)
 			photoId = FirstPositive(photos);
-		if (photoId > 0) {
+		attr_info thumbnail;
+		if (!fOverwrite && BNode(&person).GetAttrInfo("Media:Thumbnail", &thumbnail) == B_OK) {
+			printf("%s has a picture, which stays.\n", name.String());
+		} else if (photoId > 0) {
 			std::string image;
 			result = FetchPhoto(photoId, &image);
 			if (result == B_OK && image.length() > 0) {
@@ -158,7 +163,7 @@ AuthorMaker::MakeAuthors(const entry_ref& book, const BStringList& keys, const B
 				printf("error fetching the photo of %s, skipping it.\n", name.String());
 			}
 		} else {
-			printf("OpenLibrary has no photo of %s.\n", name.String());
+			printf("no photo of %s.\n", name.String());
 		}
 
 		result = Relate(person, book);
@@ -182,6 +187,8 @@ AuthorMaker::Fetch(const char* key, BMessage* author)
 	if (result != B_OK)
 		return result;
 	result = fEnricher->FetchRemoteJson(url, *author);
+	if (result == B_OK)
+		sensei::ComposeStrings(author);
 	if (result == B_OK && fDebug)
 		author->PrintToStream();
 	return result;
@@ -212,10 +219,10 @@ status_t
 AuthorMaker::FindOrCreatePerson(const entry_ref& book, const BString& name, const char* key, entry_ref* person, bool* created)
 {
 	// (the Library of the current context, where a new person is made; a person that is there, or next to the book where an earlier version put it, is found by its name and key)
-	return sensei::FindOrCreateEntityFile(book, sen::onto::people::mime::kPerson, name.String(), key, [key](BNode& node) {
+	return sensei::FindOrCreateEntityFile(book, sen::onto::people::mime::kPerson, name.String(), key[0] != '\0' ? key : "author", [key](BNode& node) {
 		BString storedKey;
 		node.ReadAttrString(kAuthorKeyAttr, &storedKey);
-		return storedKey.IsEmpty() || storedKey == key;
+		return key[0] == '\0' || storedKey.IsEmpty() || storedKey == key;
 	}, person, created);
 }
 

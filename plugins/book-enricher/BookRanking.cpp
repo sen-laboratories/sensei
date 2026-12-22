@@ -84,9 +84,20 @@ Known(double count, double full)
     return (float) std::min(1.0, log1p(count) / log1p(full));
 }
 
+/** the title of an answer with its subtitle, which OpenLibrary keeps apart */
+static BString
+FullTitle(const BMessage& doc)
+{
+    BString title(doc.GetString("title", ""));
+    const char* subtitle = doc.GetString("subtitle", "");
+    if (subtitle[0] != '\0')
+        title << ": " << subtitle;
+    return title;
+}
+
 /**
- * How good an answer of OpenLibrary is for the book that was asked for, from 0 to 1, out of four things:
- *   - the rank that OpenLibrary gives (its own relevance, 35%),
+ * How good an answer (of OpenLibrary or OpenAlex) is for the book that was asked for, from 0 to 1, out of four things:
+ *   - the rank that the service gives (its own relevance, 35%),
  *   - how close the title is to the one asked for (30%: the same is 1, one contains the other 0.6),
  *   - how complete the entry is (20%: a cover, ISBN, authors, publisher, pages, year and language),
  *   - how well known the book is (15%: the number of its editions and of the readers who have it on their shelves).
@@ -101,7 +112,7 @@ ScoreBook(const BMessage& doc, int32 position, int32 count, const BString& wante
     const BString asked = Normalized(wanted.String());
     if (!asked.IsEmpty()) {
         const BString found = Normalized(doc.GetString("title", ""));
-        if (found == asked)
+        if (found == asked || Normalized(FullTitle(doc).String()) == asked)
             title = 1.0f;
         else if (!found.IsEmpty() && (found.FindFirst(asked) >= 0 || asked.FindFirst(found) >= 0))
             title = 0.6f;
@@ -118,8 +129,10 @@ ScoreBook(const BMessage& doc, int32 position, int32 count, const BString& wante
     const float complete = (float) present / (float) (sizeof(fields) / sizeof(fields[0]));
 
     const float known = std::max(Known(NumberOf(doc, "edition_count"), 50), Known(NumberOf(doc, "readinglog_count"), 3000));
+    // (OpenAlex counts how often a book is cited)
+    const float cited = Known(NumberOf(doc, "citations"), 500);
 
-    return rank * 0.35f + title * 0.30f + complete * 0.20f + known * 0.15f;
+    return rank * 0.35f + title * 0.30f + complete * 0.20f + std::max(known, cited) * 0.15f;
 }
 
 bool
@@ -132,15 +145,15 @@ TitleMatches(const BMessage& doc, const BString& wanted)
     return !found.IsEmpty() && (found.FindFirst(asked) >= 0 || asked.FindFirst(found) >= 0);
 }
 
-/** an answer of OpenLibrary as it is shown in the list */
+/** an answer as it is shown in the list */
 sen::Candidate
 DescribeBook(const BMessage& doc, float score)
 {
     static const char* const kDot = " \xc2\xb7 ";    // (a middle dot)
 
     sen::Candidate candidate;
-    candidate.title = doc.GetString("title", "(no title)");
-    candidate.source = "OpenLibrary";
+    candidate.title = doc.HasString("title") ? FullTitle(doc) : BString("(no title)");
+    candidate.source = doc.GetString("sen:source", "OpenLibrary");
     candidate.score = score;
 
     bool more = false;

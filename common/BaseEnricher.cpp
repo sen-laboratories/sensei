@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2025-2026 SEN Labs e.U.
  */
 
+#include "UrlQuery.h"
 #include "BaseEnricher.h"
 #include "SocketHttp.h"
 #include "SharedHttpSession.h"
@@ -452,7 +453,7 @@ status_t BaseEnricher::FetchByHttpQuery(const BUrl& apiBaseUrl, BMessage *msgQue
                 if (! request.IsEmpty()) {
                     request << "&";
                 }
-                request << key << "=" << BUrl::UrlEncode(value);
+                request << key << "=" << sensei::EncodeQueryValue(value.String()).c_str();
             } else {
                 printf("failed to fetch message data for key '%s': %s\n", key, strerror(result));
             }
@@ -477,14 +478,16 @@ status_t BaseEnricher::FetchRemoteJson(const BUrl& httpUrl, BMessage& jsonMsgRes
     return BJson::Parse(resultBody.c_str(), jsonMsgResult);
 }
 
-// the address for the log: the key of a service (`api_key=...`, in the address as some services have it) is not printed
+// the address for the log: the key of a service and the e-mail address of the user (`api_key=...`, `mailto=...`, in the address as some services have them) are not printed
 static BString
 LoggedUrl(const BUrl& url)
 {
     BString text(url.UrlString());
-    int32 at = text.FindFirst("api_key=");
-    if (at >= 0) {
-        int32 start = at + 8;
+    for (const char* secret : {"api_key=", "mailto=", "email="}) {
+        const int32 at = text.FindFirst(secret);
+        if (at < 0)
+            continue;
+        const int32 start = at + strlen(secret);
         int32 end = text.FindFirst("&", start);
         if (end < 0)
             end = text.Length();

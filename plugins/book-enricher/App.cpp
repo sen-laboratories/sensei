@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2024-2026 SEN Labs e.U.
  */
 #include <Entry.h>
+#include <FindDirectory.h>
 #include <Errors.h>
 #include <StringList.h>
 #include <fs_attr.h>
@@ -14,13 +15,19 @@
 #include <string.h>
 
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <vector>
 
 #include "App.h"
 #include "Authors.h"
+#include "BookQuery.h"
 #include "BookRanking.h"
 #include "BookSubjects.h"
+#include "OpenAlexBooks.h"
+#include "../../common/SettingsText.h"
+#include "../../common/ComposedText.h"
 #include "../../common/Classification.h"
 #include "../../common/Notice.h"
 #include "../../common/ThumbnailUtil.h"
@@ -154,9 +161,7 @@ void App::ArgvReceived(int32 argc, char ** argv) {
     if (debug) {
         refsMsg.AddBool("debug", true);
     }
-    if (wipe) {
-        refsMsg.AddBool("wipe", true);
-    }
+    refsMsg.AddBool("wipe", wipe);     // (as the menu: only fill what is missing, unless asked to overwrite)
     if (automatic) {
         refsMsg.AddBool("auto", true);
     }
@@ -180,7 +185,7 @@ void App::RefsReceived(BMessage *message)
     else if (result != B_OK)
         fExitCode = 1;
     else if (!fAuto)
-        sensei::Notify("SEN Book Enricher", "Book enriched (OpenLibrary)", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
+        sensei::Notify("SEN Book Enricher", BString("Book enriched (") << fSource << ")", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
 
     reply.AddInt32(sensei::key::kResult, result);
     reply.AddString(sen::key::kDetail, strerror(result));
@@ -243,7 +248,7 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
     if (result == B_CANCELED)
         return result;
     if (result == B_ENTRY_NOT_FOUND) {
-        BString text("OpenLibrary has no book called \"");
+        BString text("Neither OpenLibrary nor OpenAlex has a book called \"");
         text << fWanted << "\". Set the title of the file (dc:title), or name the file after the book.";
         ShowError(text.String());
         return result;
@@ -291,9 +296,17 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
     fEnrichedRef = resultRef;
     status_t bookResult = B_OK;
 
+    // (addresses are only ever added to those of the file, also when nothing else is overwritten)
+    BString addresses;
+    if (!fOverwrite && reply->FindString(sen::onto::books::attr::kSameAs, &addresses) == B_OK)
+        BNode(&resultRef).WriteAttrString(sen::onto::books::attr::kSameAs, &addresses);
+
     // fetch cover image
     const char* coverId = reply->GetString(OPENLIBRARY_API_COVER_KEY);
-    if (coverId != NULL) {
+    attr_info thumbnail;
+    if (!fOverwrite && BNode(&resultRef).GetAttrInfo("Media:Thumbnail", &thumbnail) == B_OK) {
+        printf("the file has a picture, which stays.\n");
+    } else if (coverId != NULL) {
         std::string coverImage;
 
         result = FetchCover(coverId, &coverImage);
@@ -317,9 +330,12 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
     // the authors: each one a person next to the book, with its photo as the thumbnail, and related to the book (see Authors.h)
     if (!sen::plugins::ExtractEntitiesIntoFiles()) {
         printf("entities are kept in the attributes (the settings of SEN), no people made for the authors.\n");
-    } else if (fAuthorKeys.IsEmpty()) {
+    } else if (fAuthorNames.IsEmpty() && fAuthorKeys.IsEmpty()) {
         printf("no author in the result, skipping.\n");
     } else {
+        // (OpenAlex names the authors without a key of OpenLibrary: they are made from the name alone)
+        while (fAuthorKeys.CountStrings() < fAuthorNames.CountStrings())
+            fAuthorKeys.Add("");
         // (the settings limit the list: the keys and the names stay in the same order)
         while (fAuthorKeys.CountStrings() > fSettings.maxAuthors) {
             fAuthorKeys.Remove(fAuthorKeys.CountStrings() - 1);
@@ -366,7 +382,7 @@ status_t App::ChooseBook(const BMessage& books, const BString& wanted, int32* ch
         if (books.FindMessage(key.String(), &doc) != B_OK)
             continue;
         keys.push_back(i);
-        candidates.push_back(DescribeBook(doc, ScoreBook(doc, i, count, wanted)));
+        candidates.push_back(DescribeBook(doc, ScoreBook(doc, doc.GetInt32("sen:rank", i), doc.GetInt32("sen:count", count), wanted)));
     }
 
     if (candidates.empty())
@@ -411,7 +427,7 @@ status_t App::ChooseBook(const BMessage& books, const BString& wanted, int32* ch
     }
 
     printf("got %zu books, asking the user...\n", candidates.size());
-    const int32 picked = sen::ChooseCandidate("Choose a book", "OpenLibrary found several books. Which one is yours?", candidates,
+    const int32 picked = sen::ChooseCandidate("Choose a book", "Several books were found. Which one is yours?", candidates,
         sen::LoadPluginLogo(kApplicationSignature));
     if (picked < 0)
         return B_CANCELED;
@@ -419,6 +435,64 @@ status_t App::ChooseBook(const BMessage& books, const BString& wanted, int32* ch
     *chosen = keys[picked];
     return B_OK;
 }
+
+namespace {
+
+std::vector<std::string>
+StringsOf(const BMessage& message, const char* name)
+{
+    std::vector<std::string> values;
+    const char* value = NULL;
+    for (int32 index = 0; message.FindString(name, index, &value) == B_OK; index++)
+        values.push_back(value);
+    return values;
+}
+
+
+/** the values of the file for an attribute that is a list */
+std::vector<std::string>
+ListOf(const BMessage& attributes, const char* name)
+{
+    return sen::list::Split(attributes.GetString(name, ""), ',');
+}
+
+
+/** of the lists of all editions only what is certain (see bert::OfOneEdition()) */
+void
+KeepOneEdition(BMessage* book, const BMessage& attributes)
+{
+    struct Field {
+        const char* name;       ///< in the answer
+        const char* attribute;  ///< of the file
+        size_t      most;       ///< the values that one edition can have (an ISBN-10 and an ISBN-13)
+    };
+    static const Field kFields[] = {
+        {"isbn", sen::onto::books::attr::kIsbn, 2},
+        {"publisher", sen::onto::books::attr::kPublisher, 1},
+        {"format", sen::onto::books::attr::kBookFormat, 1},
+        {"language", sen::onto::books::attr::kLanguage, 1},
+    };
+    for (const Field& field : kFields) {
+        std::vector<std::string> known = ListOf(attributes, field.attribute);
+        if (strcmp(field.name, "language") == 0) {
+            for (std::string& language : known)
+                language = bert::CatalogueLanguage(language);
+        }
+        const std::vector<std::string> kept = bert::OfOneEdition(StringsOf(*book, field.name), known, field.most);
+        book->RemoveName(field.name);
+        for (const std::string& value : kept)
+            book->AddString(field.name, value.c_str());
+    }
+    // (one call number of the many, the one that OpenLibrary sorts by)
+    const std::vector<std::string> classes = StringsOf(*book, "lcc");
+    if (!classes.empty()) {
+        const std::string one = book->GetString("lcc_sort", classes.front().c_str());
+        book->RemoveName("lcc");
+        book->AddString("lcc", one.c_str());
+    }
+}
+
+}   // namespace
 
 status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
 {
@@ -431,6 +505,10 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
         printf("error reading the attributes of the file: %s\n", strerror(result));
         return result;
     }
+    // (what an earlier lookup wrote may have accented letters as two characters; the name of the file is left as it is)
+    const BString originalName(inputAttrsMsg.GetString(sensei::key::kName, ""));
+    sensei::ComposeStrings(&inputAttrsMsg);
+    inputAttrsMsg.ReplaceString(sensei::key::kName, originalName);
     if (fDebugMode) {
         printf("input msg from attrs:\n");
         inputAttrsMsg.PrintToStream();
@@ -455,13 +533,29 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
 
     // if the title was taken from the file name, we need to send it as a defined API query parameter "q"
     // because it may contain anything from author name to book title to year
+    if (paramsMsg.HasString("title") && inputAttrsMsg.GetString(sen::onto::books::attr::kTitle, "")[0] == '\0') {
+        const BString title(paramsMsg.GetString("title", ""));
+        printf("sending file name '%s' as query param 'q'.\n", title.String());
+        paramsMsg.RemoveName("title");
+        paramsMsg.AddString("q", bert::FreeQuery(title.String()).c_str());
+    }
+
+    // OpenLibrary's own forms: the title without the subtitle, the author as `author` (what it does not know as a parameter it ignores), the language in three letters
     if (paramsMsg.HasString("title")) {
-        BString title;
-        if ((title = paramsMsg.GetString("title")) == inputAttrsMsg.GetString(sensei::key::kName)) {
-            printf("sending file name '%s' as query param 'q'.\n", title.String());
-            paramsMsg.RemoveData("title");
-            paramsMsg.AddString("q", title);
-        }
+        const std::string title = bert::MainTitle(paramsMsg.GetString("title", ""));
+        paramsMsg.ReplaceString("title", title.c_str());
+    }
+    if (paramsMsg.HasString("author_name")) {
+        const BString author(paramsMsg.GetString("author_name", ""));
+        paramsMsg.RemoveName("author_name");
+        paramsMsg.AddString("author", author);
+    }
+    const std::string askedAuthor(paramsMsg.GetString("author", ""));
+    if (paramsMsg.HasString("language")) {
+        const std::string language = bert::CatalogueLanguage(paramsMsg.GetString("language", ""));
+        paramsMsg.RemoveName("language");
+        if (!language.empty())
+            paramsMsg.AddString("language", language.c_str());
     }
 
     // add advanced fields to result, esp. ISBN, number of pages and lcc classification
@@ -476,19 +570,16 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
     BUrl queryUrl(API_BASE_URL "search.json", true);
     BMessage queryResult;
 
-    result = fBaseEnricher->FetchByHttpQuery(queryUrl, &paramsMsg, &queryResult);
-    if (result != B_OK) {
-        printf("error in remote service call: %s\n", strerror(result));
-        return result;
-    }
+    // (if OpenLibrary cannot be asked, OpenAlex may still know the book: its error counts only if there is no book at all)
+    status_t openLibrary = fBaseEnricher->FetchByHttpQuery(queryUrl, &paramsMsg, &queryResult);
 
     // Everything but the title narrows the search, and all of it must match. A file keeps what an earlier lookup wrote (the subjects are many), or what belonged to
     // another book before the file was renamed: one value that OpenLibrary does not list is enough for no answer at all, which is hard to understand. So, if there
     // is none: ask again without the subjects, the publisher and the format; and, if there is still none, with the title alone (the first answer is checked against it).
     BMessage books;
-    const char* const kStages[][4] = {{"subject", "publisher", "format", NULL}, {"isbn", "author_name", "language", NULL}};
+    const char* const kStages[][4] = {{"subject", "publisher", "format", NULL}, {"isbn", "author", "language", NULL}};
     for (const auto& stage : kStages) {
-        if (queryResult.FindMessage("docs", &books) == B_OK && books.CountNames(B_ANY_TYPE) > 0)
+        if (openLibrary != B_OK || (queryResult.FindMessage("docs", &books) == B_OK && books.CountNames(B_ANY_TYPE) > 0))
             break;
         bool narrowed = false;
         for (const char* name : stage) {
@@ -499,41 +590,37 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
             continue;
         printf("no answer for all of the attributes of the file, asking again without %s...\n", stage[0]);
         queryResult.MakeEmpty();
-        result = fBaseEnricher->FetchByHttpQuery(queryUrl, &paramsMsg, &queryResult);
-        if (result != B_OK) {
-            printf("error in remote service call: %s\n", strerror(result));
-            return result;
-        }
+        openLibrary = fBaseEnricher->FetchByHttpQuery(queryUrl, &paramsMsg, &queryResult);
     }
 
     // The last resort: the name of the file, as a free query (it may hold the title, the author, the year...), as when the file has no title at all. The answers are
     // compared with it, too.
     const BString fileName(inputAttrsMsg.GetString(sensei::key::kName, ""));
-    if (!(queryResult.FindMessage("docs", &books) == B_OK && books.CountNames(B_ANY_TYPE) > 0) && !fileName.IsEmpty()) {
+    if (openLibrary == B_OK && !(queryResult.FindMessage("docs", &books) == B_OK && books.CountNames(B_ANY_TYPE) > 0) && !fileName.IsEmpty()) {
         printf("still no answer, asking for the name of the file '%s'.\n", fileName.String());
         BMessage nameParams;
-        nameParams.AddString("q", fileName);
+        nameParams.AddString("q", bert::FreeQuery(fileName.String()).c_str());
         nameParams.AddString("fields", "*");
         nameParams.AddString("limit", kMaxResults);
         queryResult.MakeEmpty();
-        result = fBaseEnricher->FetchByHttpQuery(queryUrl, &nameParams, &queryResult);
-        if (result != B_OK) {
-            printf("error in remote service call: %s\n", strerror(result));
-            return result;
-        }
+        openLibrary = fBaseEnricher->FetchByHttpQuery(queryUrl, &nameParams, &queryResult);
         wanted = fileName;
         fWanted = fileName;
     }
 
+    sensei::ComposeStrings(&queryResult);
+
     // get docs
     books.MakeEmpty();
-    result = queryResult.FindMessage("docs", &books);
-    if (result != B_OK) {
-        printf("unexpected result format, could not find books in 'docs' list: %s\n", strerror(result));
-        if (fDebugMode)
-            queryResult.PrintToStream();   // print result msg as is for debugging purposes
-        return result;
-    }
+    if (openLibrary != B_OK)
+        printf("OpenLibrary could not be asked: %s\n", strerror(openLibrary));
+    else if (queryResult.FindMessage("docs", &books) != B_OK && fDebugMode)
+        queryResult.PrintToStream();   // print result msg as is for debugging purposes
+
+    // OpenAlex has many books of university presses and scholarly editions that OpenLibrary lacks
+    AddOpenAlexBooks((wanted.IsEmpty() ? fileName : wanted).String(), askedAuthor, &books);
+    if (books.CountNames(B_MESSAGE_TYPE) == 0 && openLibrary != B_OK)
+        return openLibrary;
     if (fDebugMode) {
         printf("received results:\n");
         books.PrintToStream();
@@ -575,6 +662,33 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
     valueMapKeys.Add("subject");
 
     BaseEnricher::ConvertMessageMapsToArray(&bookFound, &resultBook, &valueMapKeys);
+    fSource = bookFound.GetString("sen:source", "OpenLibrary");
+
+    // OpenLibrary answers for the work, with the values of all its editions: what is of one edition is written only if it is certain (else the file keeps what it has)
+    KeepOneEdition(&resultBook, inputAttrsMsg);
+    double firstYear;
+    if (bookFound.FindDouble("first_publish_year", &firstYear) == B_OK) {
+        resultBook.RemoveName("publish_year");
+        resultBook.AddDouble("publish_year", firstYear);
+    }
+    // (the answer has the title without the subtitle: a title of the file that says the same, with more, stays)
+    const char* const fileTitle = inputAttrsMsg.GetString(sen::onto::books::attr::kTitle, "");
+    if (fileTitle[0] != '\0' && bert::SameBook(fileTitle, "", 0, resultBook.GetString("title", ""), "", 0))
+        resultBook.ReplaceString("title", fileTitle);
+
+    // `dc:language` has two letter codes, OpenLibrary answers with three
+    std::vector<std::string> languages;
+    const char* language = NULL;
+    for (int32 index = 0; resultBook.FindString("language", index, &language) == B_OK; index++) {
+        const std::string tag = bert::LanguageTag(language);
+        if (std::find(languages.begin(), languages.end(), tag) == languages.end())
+            languages.push_back(tag);
+    }
+    if (!languages.empty()) {
+        resultBook.RemoveName("language");
+        for (const std::string& tag : languages)
+            resultBook.AddString("language", tag.c_str());
+    }
 
     // the authors as OpenLibrary has them (the keys and the names in the same order): the attributes of the book keep only the first key, the
     // authors are made from these, see Authors.h
@@ -586,12 +700,21 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
     for (int32 index = 0; resultBook.FindString("author_name", index, &authorValue) == B_OK; index++)
         fAuthorNames.Add(authorValue);
     // (the search answers with the key of the work, /works/OL45883W)
+    std::vector<std::string> links;
     const char* workKey = NULL;
     if (resultBook.FindString("key", &workKey) == B_OK && workKey != NULL && strncmp(workKey, "/works/OL", 9) == 0) {
         BString workUrl("https://openlibrary.org");
         workUrl << workKey;
-        resultBook.AddString("openlibrary_work_url", workUrl.String());
+        links.push_back(workUrl.String());
     }
+    // (the addresses at OpenAlex: the work and its DOI)
+    for (const char* field : {"sen:openalex", "sen:doi"}) {
+        const char* link = bookFound.GetString(field, "");
+        if (link[0] != '\0')
+            links.push_back(link);
+    }
+    for (const std::string& link : links)      // (one value each: the attribute joins them as a list)
+        resultBook.AddString("openlibrary_work_url", link.c_str());
     fSubjects.clear();
     for (int32 index = 0; resultBook.FindString("subject", index, &authorValue) == B_OK; index++)
         fSubjects.push_back(authorValue);
@@ -615,7 +738,7 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
             for (const std::string& address : sen::list::Split(part, ';'))
                 addresses.push_back(address);
         }
-        for (const std::string& address : sen::list::Split(resultMsg->GetString(sen::onto::books::attr::kSameAs, ""), ',')) {
+        for (const std::string& address : links) {
             if (std::find(addresses.begin(), addresses.end(), address) == addresses.end())
                 addresses.push_back(address);
         }
@@ -640,6 +763,134 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
     	}
     }
     return B_OK;
+}
+
+namespace {
+
+/** a list as the answers have it: a message with the keys "0", "1"... */
+void
+AddList(BMessage* doc, const char* name, const std::vector<std::string>& values)
+{
+    BMessage list;
+    for (size_t i = 0; i < values.size(); i++)
+        list.AddString(std::to_string(i).c_str(), values[i].c_str());
+    if (!values.empty())
+        doc->AddMessage(name, &list);
+}
+
+
+std::string
+FirstOf(const BMessage& doc, const char* name)
+{
+    BMessage list;
+    return doc.FindMessage(name, &list) == B_OK ? std::string(list.GetString("0", "")) : std::string();
+}
+
+
+/** what OpenAlex is given of the user: the address and the key of Paperboy, which asks OpenAlex as well */
+void
+OpenAlexAccess(std::string* email, std::string* apiKey)
+{
+    BPath path;
+    if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK || path.Append("sen/paperboy.settings") != B_OK)
+        return;
+    std::ifstream file(path.Path());
+    std::stringstream text;
+    text << file.rdbuf();
+    for (const auto& pair : sensei::settingstext::Pairs(text.str())) {
+        if (pair.first == "email")
+            *email = pair.second;
+        else if (pair.first == "api_key")
+            *apiKey = pair.second;
+    }
+}
+
+}   // namespace
+
+void App::AddOpenAlexBooks(const std::string& title, const std::string& author, BMessage* books)
+{
+    const std::string main = bert::MainTitle(title);
+    if (main.empty())
+        return;
+    std::string email, apiKey;
+    OpenAlexAccess(&email, &apiKey);
+
+    // with the author first (a title alone has many books), without if there is none
+    std::vector<bert::OpenAlexBook> found;
+    for (const std::string& who : {author, std::string()}) {
+        const std::string address = bert::OpenAlexBooksUrl(main, who, email, apiKey);
+        std::string body;
+        const status_t status = fBaseEnricher->FetchRemoteContent(BUrl(address.c_str(), false), &body);
+        if (status != B_OK) {
+            printf("OpenAlex could not be asked: %s\n", strerror(status));
+            break;
+        }
+        found = bert::ParseOpenAlexBooks(body);
+        if (!found.empty() || who.empty())
+            break;
+    }
+
+    // what OpenLibrary knows comes first and gains what only OpenAlex has; the rest follows as answers of their own
+    const int32 known = books->CountNames(B_MESSAGE_TYPE);
+    for (int32 i = 0; i < known; i++) {
+        const std::string key = std::to_string(i);
+        BMessage doc;
+        if (books->FindMessage(key.c_str(), &doc) != B_OK)
+            continue;
+        doc.AddInt32("sen:rank", i);        // (its place among the answers of its own service)
+        doc.AddInt32("sen:count", known);
+        books->ReplaceMessage(key.c_str(), &doc);
+    }
+    int32 count = known;
+    for (size_t index = 0; index < found.size(); index++) {
+        const bert::OpenAlexBook& book = found[index];
+        const std::string first = book.authors.empty() ? std::string() : book.authors.front();
+        bool merged = false;
+        for (int32 i = 0; i < count && !merged; i++) {
+            const std::string key = std::to_string(i);
+            BMessage doc;
+            if (books->FindMessage(key.c_str(), &doc) != B_OK
+                    || !bert::SameBook(doc.GetString("title", ""), FirstOf(doc, "author_name"), (int) doc.GetDouble("first_publish_year", 0), book.title, first, book.year))
+                continue;
+            merged = true;
+            if (i >= known || doc.HasString("sen:openalex"))
+                break;  // (a second entry of OpenAlex for a book that is there)
+            if (!doc.HasMessage("publisher") && !book.publisher.empty())
+                AddList(&doc, "publisher", {book.publisher});
+            if (!doc.HasMessage("language") && !book.language.empty())
+                AddList(&doc, "language", {book.language});
+            doc.AddString("sen:openalex", book.id.c_str());
+            if (!book.doi.empty())
+                doc.AddString("sen:doi", book.doi.c_str());
+            doc.RemoveName("sen:source");
+            doc.AddString("sen:source", "OpenLibrary, OpenAlex");
+            books->ReplaceMessage(key.c_str(), &doc);
+        }
+        if (merged)
+            continue;
+        BMessage doc;
+        doc.AddString("title", book.title.c_str());
+        AddList(&doc, "author_name", book.authors);
+        if (book.year > 0) {
+            doc.AddDouble("first_publish_year", book.year);
+            BMessage years;
+            years.AddDouble("0", book.year);
+            doc.AddMessage("publish_year", &years);
+        }
+        if (!book.publisher.empty())
+            AddList(&doc, "publisher", {book.publisher});
+        if (!book.language.empty())
+            AddList(&doc, "language", {book.language});
+        doc.AddString("sen:source", "OpenAlex");
+        doc.AddString("sen:openalex", book.id.c_str());
+        if (!book.doi.empty())
+            doc.AddString("sen:doi", book.doi.c_str());
+        doc.AddInt32("citations", book.citations);
+        doc.AddInt32("sen:rank", (int32) index);
+        doc.AddInt32("sen:count", (int32) found.size());
+        books->AddMessage(std::to_string(count).c_str(), &doc);
+        count++;
+    }
 }
 
 status_t App::FetchCover(const char* coverId, std::string* coverImage)
@@ -671,7 +922,7 @@ void App::PrintUsage(const char* errorMsg)
         fExitCode = 1;
     }
     std::cout << "Usage: bert [-d] [-w] [-a] [-o <output file>] <input file>" << std::endl;
-    std::cout << "retrieves book metadata from online sources, currently OpenLibrary.org." << std::endl;
+    std::cout << "retrieves book metadata from online sources, currently OpenLibrary.org and OpenAlex.org." << std::endl;
     std::cout << "  -a, --auto    if there are several books, take the best without asking" << std::endl;
     std::cout << "  -d, --debug   print the messages" << std::endl;
     std::cout << "  -w, --wipe    replace attributes that the file has" << std::endl;
