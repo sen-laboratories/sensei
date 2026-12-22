@@ -51,16 +51,18 @@ for name in $plugins; do
 	internal=$(sed -n 's/^[[:space:]]*internal[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' $rdef | head -n1)
 	version="$major.$middle.$minor"
 	# the stage and its count come from the resource (the About window of the plugin shows 0.1.0-beta.3 for the package 0.1.0~beta3);
-	# 0 = development, 2 = beta, a development version can be named with SEN_VERSION_SUFFIX (preview1: 0.1.0~preview1)
+	# 0 = development, 2 = beta, 3 = release candidate (gamma), a development version can be named with SEN_VERSION_SUFFIX (preview1: 0.1.0~preview1)
 	suffix=
 	case "$variety" in
 		0) suffix=develop; [ "${internal:-0}" -gt 0 ] && suffix=develop.$internal; suffix=${SEN_VERSION_SUFFIX:-$suffix} ;;
 		2) suffix=beta${internal:-1} ;;
+		3) suffix=rc${internal:-1} ;;
 	esac
 	[ -n "$suffix" ] && version="$version~$suffix"
 	release=$suffix
 	# (the package of all of them is named after the newest beta of a plugin: plugins that did not change keep an older one)
 	case "$suffix" in beta[0-9]*) [ "${suffix#beta}" -gt "${maxbeta:-0}" ] && maxbeta=${suffix#beta} ;; esac
+	case "$suffix" in rc[0-9]*) [ "${suffix#rc}" -gt "${maxrc:-0}" ] && maxrc=${suffix#rc} ;; esac
 	version="$version-$REVISION"
 
 	licenses='"MIT"'
@@ -119,6 +121,7 @@ done
 # the package that brings all of them (only when all plugins were packaged)
 if [ -n "$all" ]; then
 	[ -n "$maxbeta" ] && release=beta$maxbeta
+	[ -n "$maxrc" ] && release=rc$maxrc
 	requires=$allrequires
 	stage=$ROOT/package-build/meta
 	rm -rf "$stage"
