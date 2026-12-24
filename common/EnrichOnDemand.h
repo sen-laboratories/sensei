@@ -23,6 +23,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "FileList.h"
+
 namespace sensei {
 
 /**
@@ -43,6 +45,7 @@ EnrichNow(const char* pluginSignature, const entry_ref& file, bigtime_t timeout 
 	launch.AddBool("auto", true);
 	if (flag != NULL)
 		launch.AddBool(flag, true);
+	PassOn(launch);
 	team_id team = -1;
 	status_t result = be_roster->Launch(&plugin, &launch, &team);
 	if (result != B_OK && result != B_ALREADY_RUNNING) {

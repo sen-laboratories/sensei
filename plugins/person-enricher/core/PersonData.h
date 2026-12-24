@@ -39,6 +39,7 @@ struct PersonProfile {
 	std::string location;
 	std::string orcid;				///< the ORCID iD of a researcher
 	std::vector<std::string> sameAs;
+	std::string origin;				///< the page of the account or record that this run took data from, the first one (as for the data)
 
 	// Photo & Media
 	std::string avatarUrl;

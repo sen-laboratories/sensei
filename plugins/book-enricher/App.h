@@ -10,6 +10,8 @@
 #include <StringList.h>
 #include <sen/SenOntoBooks.h>
 
+#include <string>
+
 #include "../../common/BaseEnricher.h"
 #include "BertSettings.h"
 
@@ -58,6 +60,7 @@ private:
     bool                fAuto;          // take the best book without asking
     BString             fWanted;        // the title that the last lookup asked for (for the message when nothing is found)
     BString             fSource;        // where the book that was taken comes from (OpenLibrary, OpenAlex or both)
+    std::string         fOrigin;        // the record at the service that the book was taken from
     BStringList         fAuthorKeys;    // the authors of the book that was found (OpenLibrary keys, and the names in the same order)
     BStringList         fAuthorNames;
     std::vector<std::string> fSubjects;     // the subjects of the book that was found, as OpenLibrary lists them (the topics are made of these, see BookSubjects.h)

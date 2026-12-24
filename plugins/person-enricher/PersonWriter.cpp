@@ -23,10 +23,12 @@
 #include <sen/Sen.h>
 #include <sen/SenList.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
 #include "../../common/ImageScale.h"
 #include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
+#include "../../common/AttrWriter.h"
 #include "PersonAccounts.h"
 #include "StatusStore.h"
 
@@ -42,22 +44,22 @@ HasAttr(BNode& node, const char* attribute)
 }
 
 void
-PutString(BNode& node, const char* attribute, const std::string& value, bool overwrite)
+PutString(sensei::AttrWriter& file, const char* attribute, const std::string& value, bool overwrite)
 {
-	if (value.empty() || (!overwrite && HasAttr(node, attribute)))
+	if (value.empty() || (!overwrite && HasAttr(file.Node(), attribute)))
 		return;
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(attribute, value);
 }
 
 void
-PutList(BNode& node, const char* attribute, const std::vector<std::string>& values, bool overwrite)
+PutList(sensei::AttrWriter& file, const char* attribute, const std::vector<std::string>& values, bool overwrite)
 {
 	if (values.empty())
 		return;
 	const char separator = ListSeparatorOf(sen::onto::people::mime::kPerson, attribute);
 	std::vector<std::string> current;
 	BString existing;
-	if (node.ReadAttrString(attribute, &existing) == B_OK && !existing.IsEmpty())
+	if (file.Node().ReadAttrString(attribute, &existing) == B_OK && !existing.IsEmpty())
 		current = SplitValues(existing.String(), separator);
 
 	for (const auto& val : values) {
@@ -65,7 +67,7 @@ PutList(BNode& node, const char* attribute, const std::vector<std::string>& valu
 			current.push_back(val);
 	}
 	std::string joined = sen::list::Join(current, separator);
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+	file.String(attribute, joined);
 }
 
 /** whether the file is a person of the People application of Haiku (the stock type): the one whose attribute META:name the People window and its columns show */
@@ -81,14 +83,14 @@ IsStockPerson(BNode& node)
  * there is never replaced, except the spelling of a name that the user just agreed to correct (it was the old one: the same name in two places).
  */
 void
-MirrorBe(BNode& node, const char* attribute, const std::string& value, const std::string& previous)
+MirrorBe(sensei::AttrWriter& file, const char* attribute, const std::string& value, const std::string& previous)
 {
 	if (value.empty())
 		return;
 	BString current;
-	const bool has = node.ReadAttrString(attribute, &current) == B_OK && !current.IsEmpty();
+	const bool has = file.Node().ReadAttrString(attribute, &current) == B_OK && !current.IsEmpty();
 	if (!has || (!previous.empty() && current == previous.c_str()))
-		PutString(node, attribute, value, true);
+		PutString(file, attribute, value, true);
 }
 
 } // namespace
@@ -180,19 +182,21 @@ WriteStatusAttributes(const entry_ref& file, const PersonProfile& profile)
 	if (result != B_OK)
 		return result;
 	namespace attr = sen::onto::people::attr;
+	sensei::AttrWriter writer(node);
 
 	// the latest status, and when it was posted (not when it was found: a status that was written a year ago says so)
 	if (!profile.latestStatus.empty()) {
-		PutString(node, attr::kStatus, profile.latestStatus, true);
+		PutString(writer, attr::kStatus, profile.latestStatus, true);
 		if (profile.statusEpoch > 0) {
 			const time_t posted = (time_t)profile.statusEpoch;
-			node.WriteAttr(attr::kStatusDate, B_TIME_TYPE, 0, &posted, sizeof(posted));
+			writer.Time(attr::kStatusDate, posted);
 		} else {
 			node.RemoveAttr(attr::kStatusDate);
 		}
 	}
-	PutString(node, attr::kFeed, profile.feedUrl, false);
-	return B_OK;
+	PutString(writer, attr::kFeed, profile.feedUrl, false);
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 
@@ -205,39 +209,44 @@ WritePerson(const entry_ref& file, const PersonProfile& profile, bool overwrite,
 		return result;
 
 	namespace attr = sen::onto::people::attr;
+	sensei::AttrWriter writer(node);
 
 	// (a name that the user agreed to correct replaces the stored one, with its parts)
-	PutString(node, attr::kName, profile.name, overwrite || profile.replaceName);
-	PutString(node, attr::kGivenName, profile.givenName, overwrite || profile.replaceName);
-	PutString(node, attr::kFamilyName, profile.familyName, overwrite || profile.replaceName);
+	PutString(writer, attr::kName, profile.name, overwrite || profile.replaceName);
+	PutString(writer, attr::kGivenName, profile.givenName, overwrite || profile.replaceName);
+	PutString(writer, attr::kFamilyName, profile.familyName, overwrite || profile.replaceName);
 	// the account that was found (or typed) is an Account of the person: a file of its own (name, service, page) that the person holds
 	if (!profile.nick.empty()) {
 		const AccountInfo account = DescribeAccount(profile.nick, profile.nickService);
 		bool held = false;
 		for (const AccountInfo& known : ReadAccounts(file))
 			held = held || SameAccountName(known.name, account.name);
-		if (!account.Empty() && !held)
-			HoldAccount(file, account);
+		if (!account.Empty() && !held) {
+			// (a file of its own: what fails there is told and does not fail the person)
+			const status_t holding = HoldAccount(file, account);
+			if (holding != B_OK)
+				fprintf(stderr, "%s: could not add the account %s: %s\n", file.name, account.name.c_str(), strerror(holding));
+		}
 	}
 	// the files of the stock People application have their own attributes for them, which its window shows: filled beside ours (as the setting says: the contacts of People, or all people files)
 	if (settings.bePeople == "all" || (settings.bePeople == "legacy" && IsStockPerson(node))) {
-		MirrorBe(node, attr::kBeName, profile.name, profile.replaceName ? profile.previousName : std::string());
+		MirrorBe(writer, attr::kBeName, profile.name, profile.replaceName ? profile.previousName : std::string());
 	}
-	PutString(node, attr::kMbox, profile.mbox, overwrite);
-	PutString(node, attr::kHomepage, profile.homepage, overwrite);
-	PutString(node, attr::kJobTitle, profile.jobTitle, overwrite);
-	PutString(node, attr::kWorksFor, profile.company, overwrite);
-	PutString(node, attr::kLocation, profile.location, overwrite);
-	PutString(node, attr::kOrcid, profile.orcid, overwrite);
-	PutString(node, attr::kDescription, profile.bio, overwrite);
+	PutString(writer, attr::kMbox, profile.mbox, overwrite);
+	PutString(writer, attr::kHomepage, profile.homepage, overwrite);
+	PutString(writer, attr::kJobTitle, profile.jobTitle, overwrite);
+	PutString(writer, attr::kWorksFor, profile.company, overwrite);
+	PutString(writer, attr::kLocation, profile.location, overwrite);
+	PutString(writer, attr::kOrcid, profile.orcid, overwrite);
+	PutString(writer, attr::kDescription, profile.bio, overwrite);
 
 	if (!profile.sameAs.empty())
-		PutList(node, attr::kSameAs, profile.sameAs, overwrite);
+		PutList(writer, attr::kSameAs, profile.sameAs, overwrite);
 
 	if (!profile.feedUrl.empty())
-		PutString(node, attr::kFeed, profile.feedUrl, overwrite);
+		PutString(writer, attr::kFeed, profile.feedUrl, overwrite);
 
-	WriteStatusAttributes(file, profile);
+	writer.Keep("the status", WriteStatusAttributes(file, profile));
 
 	// The photo, as the thumbnail (if the settings want it): made smaller if it is larger than the size that the settings give
 	if (profile.HasAvatar() && settings.photo) {
@@ -247,10 +256,10 @@ WritePerson(const entry_ref& file, const PersonProfile& profile, bool overwrite,
 			if (ScaleImage(profile.avatarData, settings.photoSize, &image) != B_OK)
 				image = profile.avatarData;		// (what no translator reads is kept as it is: the thumbnail may still be shown)
 			if (WriteThumbnail(&file, image) == B_OK) {
-				PutString(node, attr::kImage, profile.avatarUrl, true);
-				PutString(node, attr::kPhotoCredit, profile.avatarCredit, true);
+				PutString(writer, attr::kImage, profile.avatarUrl, true);
+				PutString(writer, attr::kPhotoCredit, profile.avatarCredit, true);
 				if (!profile.avatarLicense.empty())
-					PutString(node, attr::kPhotoLicense, profile.avatarLicense, true);
+					PutString(writer, attr::kPhotoLicense, profile.avatarLicense, true);
 			}
 		}
 	}
@@ -258,14 +267,19 @@ WritePerson(const entry_ref& file, const PersonProfile& profile, bool overwrite,
 	// Semantic type: ensure it is entity/x-vnd.sen-labs.entity.person
 	if (!HasAttr(node, sen::attr::kType)) {
 		std::string type = sen::onto::people::mime::kPerson;
-		node.WriteAttr(sen::attr::kType, B_STRING_TYPE, 0, type.c_str(), type.size() + 1);
+		writer.String(sen::attr::kType, type);
 	}
 
 	// The posts themselves are Markdown files in the cache (see StatusStore.h), which the relation *status* shows
-	if (!profile.recentPosts.empty())
-		WriteStatusPosts(file, profile);
+	if (!profile.recentPosts.empty()) {
+		// (files of their own in the cache: what fails there does not fail the person)
+		const status_t posts = WriteStatusPosts(file, profile);
+		if (posts != B_OK)
+			fprintf(stderr, "%s: could not write the status posts: %s\n", file.name, strerror(posts));
+	}
 
-	return B_OK;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish(profile.origin.c_str());
 }
 
 

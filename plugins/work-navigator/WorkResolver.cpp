@@ -31,7 +31,9 @@
 #include <sen/SenSettingsPath.h>
 #include <sen/Sensei.h>
 #include <sen/SenSocketHttp.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EntityFile.h"
 
 namespace hashi {
@@ -352,7 +354,8 @@ Resolver::Resolve(const entry_ref& file, const char* relationType, BMessage* rep
 				item.AddString(DateAttributeOf(type), date);
 			}
 		}
-		item.AddString(sen::onto::core::attr::kRelProvenance, work::AddressOf(source.id).c_str());
+		item.AddString(sen::onto::core::attr::kRelProvenance, kPluginSignature);
+		item.AddString(sen::onto::core::attr::kRelOrigin, work::AddressOf(source.id).c_str());
 		// the kind, where the two works say it: a movie made from a written work is a film adaptation, a movie made from a movie a remake (the others are left to the user)
 		const char* adaptation = AdaptationKindOf(_KindOf(source), kind);
 		if (adaptation[0] != '\0')
@@ -397,10 +400,12 @@ Resolver::Materialise(const entry_ref& file, const BMessage& request, BMessage* 
 		}
 		if (created) {
 			BNode node(&entity);
-			node.WriteAttr(kTitle, B_STRING_TYPE, 0, title.c_str(), title.size() + 1);
-			node.WriteAttr(kSameAs, B_STRING_TYPE, 0, sameAs.c_str(), sameAs.size() + 1);
+			sensei::AttrWriter writer(node);
+			writer.String(kTitle, title);
+			writer.String(kSameAs, sameAs);
 			// the semantic type: what a file is for SEN (its type for Haiku stays)
-			node.WriteAttr(sen::attr::kType, B_STRING_TYPE, 0, type.c_str(), type.size() + 1);
+			writer.String(sen::attr::kType, type);
+			writer.Finish(work::AddressOf(id).c_str());		// (a failure is told by the writer)
 		}
 		// the year, also for an entity that was there without one
 		const char* dateAttribute = DateAttributeOf(type.c_str());
@@ -409,7 +414,9 @@ Resolver::Materialise(const entry_ref& file, const BMessage& request, BMessage* 
 		attr_info dateInfo;
 		if (sen::settings::ParseTime(item.GetString(dateAttribute, ""), &seconds) && dated.GetAttrInfo(dateAttribute, &dateInfo) != B_OK) {
 			const time_t date = (time_t)seconds;
-			dated.WriteAttr(dateAttribute, B_TIME_TYPE, 0, &date, sizeof(date));
+			sensei::AttrWriter writer(dated);
+			writer.Time(dateAttribute, date);
+			writer.Finish(work::AddressOf(id).c_str());
 		}
 		BMessage answer;
 		answer.AddRef(sen::key::kTargetRef, &entity);

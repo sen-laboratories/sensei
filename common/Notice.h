@@ -26,6 +26,21 @@
 
 namespace sensei {
 
+/** whether the program says nothing (a request with `SEN:quiet`: see FileList.h) */
+inline bool&
+QuietFlag()
+{
+	static bool quiet = false;
+	return quiet;
+}
+
+
+inline void
+SetQuiet(bool quiet)
+{
+	QuietFlag() = quiet;
+}
+
 /**
  * @param group the name of the plugin: notifications of a group replace one another instead of piling up
  * @param success an information (true) or an error (false)
@@ -34,6 +49,8 @@ namespace sensei {
 inline void
 Notify(const char* group, const char* title, const char* text, bool success, const entry_ref* openOnClick = NULL)
 {
+	if (QuietFlag())
+		return;
 	BNotification notification(success ? B_INFORMATION_NOTIFICATION : B_ERROR_NOTIFICATION);
 	notification.SetGroup(group);
 	notification.SetMessageID(BString(group) << ":work");		// (replaces the notification of the start)
@@ -56,6 +73,8 @@ Notify(const char* group, const char* title, const char* text, bool success, con
 inline void
 NotifyStarted(const char* group, const char* title, const char* text)
 {
+	if (QuietFlag())
+		return;
 	BNotification notification(B_INFORMATION_NOTIFICATION);
 	notification.SetGroup(group);
 	notification.SetMessageID(BString(group) << ":work");

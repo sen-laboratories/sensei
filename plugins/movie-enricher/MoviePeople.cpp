@@ -21,7 +21,9 @@
 #include <sen/SenOntoMovies.h>
 #include <sen/SenOntoPeople.h>
 #include <sen/SenSettingsPath.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EntityFile.h"
 #include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
@@ -38,11 +40,11 @@ HasAttr(BNode& node, const char* attribute)
 }
 
 void
-PutString(BNode& node, const char* attribute, const std::string& value, bool overwrite)
+PutString(sensei::AttrWriter& file, const char* attribute, const std::string& value, bool overwrite)
 {
-	if (value.empty() || (!overwrite && HasAttr(node, attribute)))
+	if (value.empty() || (!overwrite && HasAttr(file.Node(), attribute)))
 		return;
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(attribute, value);
 }
 
 void
@@ -51,14 +53,15 @@ WritePerson(const entry_ref& ref, const PersonDetails& person, const std::string
 	BNode node(&ref);
 	if (node.InitCheck() != B_OK)
 		return;
+	sensei::AttrWriter writer(node);
 
-	PutString(node, sen::onto::people::attr::kName, name, overwrite);
-	PutString(node, sen::onto::people::attr::kDescription, person.biography, overwrite);
+	PutString(writer, sen::onto::people::attr::kName, name, overwrite);
+	PutString(writer, sen::onto::people::attr::kDescription, person.biography, overwrite);
 
 	int64_t birthday = 0;
 	if (!person.birthday.empty() && sen::settings::ParseTime(person.birthday, &birthday) && (overwrite || !HasAttr(node, sen::onto::people::attr::kBirthDate))) {
 		const time_t value = (time_t)birthday;
-		node.WriteAttr(sen::onto::people::attr::kBirthDate, B_TIME_TYPE, 0, &value, sizeof(value));
+		writer.Time(sen::onto::people::attr::kBirthDate, value);
 	}
 
 	// the links: TMDB, IMDb, Wikidata (other links that the file has stay: the list is added to)
@@ -76,10 +79,11 @@ WritePerson(const entry_ref& ref, const PersonDetails& person, const std::string
 			values.push_back(link);
 	}
 	const std::string joined = sen::list::Join(values, separator);
-	node.WriteAttr(sen::onto::people::attr::kSameAs, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+	writer.String(sen::onto::people::attr::kSameAs, joined);
 
-	PutString(node, sen::onto::people::attr::kImage, "https://www.themoviedb.org/person/" + std::to_string(person.id), overwrite);
-	PutString(node, sen::onto::people::attr::kPhotoCredit, "The Movie Database (TMDB)", overwrite);
+	PutString(writer, sen::onto::people::attr::kImage, "https://www.themoviedb.org/person/" + std::to_string(person.id), overwrite);
+	PutString(writer, sen::onto::people::attr::kPhotoCredit, "The Movie Database (TMDB)", overwrite);
+	writer.Finish(("https://www.themoviedb.org/person/" + std::to_string(person.id)).c_str());
 }
 
 
@@ -217,8 +221,11 @@ MakePeople(const entry_ref& movieFile, const std::vector<Credit>& credits, Perso
 			const bool hasPhoto = node.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) == B_OK && info.size > 0;
 			if (!details.profilePath.empty() && (overwrite || !hasPhoto)) {
 				std::string image;
-				if (source->FetchPhoto(details.profilePath, &image) && !image.empty())
-					WriteThumbnail(&person, image);
+				if (source->FetchPhoto(details.profilePath, &image) && !image.empty()) {
+					const status_t written = WriteThumbnail(&person, image);
+					if (written != B_OK)
+						printf("could not write the photo of %s: %s\n", name.c_str(), strerror(written));
+				}
 			}
 			made[credit.personId] = person;
 			result.people++;

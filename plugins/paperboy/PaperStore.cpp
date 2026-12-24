@@ -4,6 +4,7 @@
  */
 
 #include "PaperStore.h"
+#include "../../common/AttrWriter.h"
 
 #include <cstdlib>
 #include <ctime>
@@ -25,6 +26,7 @@
 #include <sen/SenList.h>
 #include <sen/SenRelationViews.h>
 #include <sen/SenTrash.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "PaperDate.h"
@@ -50,44 +52,36 @@ HasValue(BNode& node, const char* name)
 }
 
 status_t
-Check(ssize_t written, ssize_t expected)
-{
-	if (written < 0)
-		return (status_t) written;
-	return written == expected ? B_OK : B_ERROR;
-}
-
-status_t
-PutString(BNode& node, const char* name, const std::string& value, bool overwrite)
+PutString(sensei::AttrWriter& file, const char* name, const std::string& value, bool overwrite)
 {
 	if (value.empty())
 		return B_OK;
-	if (!overwrite && HasValue(node, name)) {
+	if (!overwrite && HasValue(file.Node(), name)) {
 		spdlog::debug("keeping {}", name);
 		return B_OK;
 	}
-	return Check(node.WriteAttr(name, B_STRING_TYPE, 0, value.c_str(), value.size() + 1), value.size() + 1);
+	return file.String(name, value);
 }
 
 status_t
-PutMessage(BNode& node, const char* name, const BMessage& message)
+PutMessage(sensei::AttrWriter& file, const char* name, const BMessage& message)
 {
 	ssize_t size = message.FlattenedSize();
 	std::vector<char> buffer(size);
 	status_t status = message.Flatten(buffer.data(), size);
 	if (status != B_OK)
-		return status;
-	return Check(node.WriteAttr(name, B_MESSAGE_TYPE, 0, buffer.data(), size), size);
+		return file.Keep(name, status);
+	return file.Write(name, B_MESSAGE_TYPE, buffer.data(), size);
 }
 
 /** the data of the access is replaced by every run, so a link that is gone does not stay */
 void
-Replace(BNode& node, const char* name, const std::string& value)
+Replace(sensei::AttrWriter& file, const char* name, const std::string& value)
 {
 	if (value.empty())
-		node.RemoveAttr(name);
+		file.Node().RemoveAttr(name);
 	else
-		PutString(node, name, value, true);
+		PutString(file, name, value, true);
 }
 
 /** The values of a list attribute (authors, keywords) in one string: the papers ontology defines them as lists with a comma, a name that has one is quoted. */
@@ -225,16 +219,18 @@ SetSemanticType(const entry_ref& file)
 	char haikuType[B_MIME_TYPE_LENGTH];
 	if (info.GetType(haikuType) != B_OK || haikuType[0] == '\0') {
 		BMimeType guess;
-		if (BMimeType::GuessMimeType(&file, &guess) == B_OK)
-			info.SetType(guess.Type());
+		if (BMimeType::GuessMimeType(&file, &guess) == B_OK
+				&& (status = info.SetType(guess.Type())) != B_OK) {
+			spdlog::warn("could not set the type of {}: {}", file.name, strerror(status));
+			return status;
+		}
 	}
 
 	BString current;
 	if (node.ReadAttrString(sen::attr::kType, &current) == B_OK && current == kSemanticType)
 		return B_OK;
 
-	status = Check(node.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, kSemanticType, sizeof(kSemanticType)),
-		sizeof(kSemanticType));
+	status = sensei::AttrWriter(node).String(sen::attr::kType, kSemanticType, B_MIME_STRING_TYPE);
 	if (status != B_OK)
 		spdlog::warn("could not set {} of {}: {}", sen::attr::kType, file.name, strerror(status));
 	else
@@ -245,13 +241,11 @@ SetSemanticType(const entry_ref& file)
 
 namespace {
 
-/** the bibliographic data and the access data: what a paper and its work have in common */
-status_t
-WriteFields(BNode& node, const Paper& paper, bool overwrite)
+/** the bibliographic data and the access data: what a paper and its work have in common. The caller ends the step (Finish), so that it can add to it. */
+void
+WriteFields(sensei::AttrWriter& writer, const Paper& paper, bool overwrite)
 {
-	status_t result = node.InitCheck();
-	if (result != B_OK)
-		return result;
+	BNode& node = writer.Node();
 
 	// the DOI: another kind of identifier that someone put there stays
 	BString existing;
@@ -260,50 +254,47 @@ WriteFields(BNode& node, const Paper& paper, bool overwrite)
 	if (foreign && !overwrite)
 		spdlog::warn("{} holds '{}', not a DOI: keeping it", attr::kIdentifier, existing.String());
 	else
-		PutString(node, attr::kIdentifier, paper.doi, true);
+		PutString(writer, attr::kIdentifier, paper.doi, true);
 	// (the other ids are for finding the work: queries for a cited paper by its arXiv id, a Reference by its OpenAlex id)
-	PutString(node, attr::kArxivId, paper.arxivId, false);
-	PutString(node, attr::kOpenAlexWork, paper.openAlexId, false);
+	PutString(writer, attr::kArxivId, paper.arxivId, false);
+	PutString(writer, attr::kOpenAlexWork, paper.openAlexId, false);
 
 	// bibliographic data: fills what is missing
-	PutString(node, attr::kTitle, paper.title, overwrite);
-	PutString(node, attr::kType, paper.type, overwrite);
-	PutString(node, attr::kLanguage, paper.language, overwrite);
-	PutString(node, attr::kPublisher, paper.publisher, overwrite);
-	PutString(node, attr::kIsPartOf, paper.venue, overwrite);
+	PutString(writer, attr::kTitle, paper.title, overwrite);
+	PutString(writer, attr::kType, paper.type, overwrite);
+	PutString(writer, attr::kLanguage, paper.language, overwrite);
+	PutString(writer, attr::kPublisher, paper.publisher, overwrite);
+	PutString(writer, attr::kIsPartOf, paper.venue, overwrite);
 	// (not the abstract: it is a text of its own, see work::StoreAbstract)
-	PutString(node, attr::kSubject, Join(SubjectTerms(paper)), overwrite);
+	PutString(writer, attr::kSubject, Join(SubjectTerms(paper)), overwrite);
 
 	std::vector<std::string> names;
 	for (const Author& author : paper.authors)
 		names.push_back(author.name);
-	PutString(node, attr::kCreator, Join(names), overwrite);
+	PutString(writer, attr::kCreator, Join(names), overwrite);
 
 	time_t date = ParseDate(paper.date);
 	if (date != (time_t) -1 && (overwrite || !HasValue(node, attr::kDate))) {
-		result = Check(node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date)), sizeof(date));
-		if (result != B_OK)
-			spdlog::warn("could not write {}: {}", attr::kDate, strerror(result));
+		writer.Time(attr::kDate, date);
 	}
 
 	if (!paper.authors.empty() && (overwrite || !HasValue(node, attr::kAuthor)))
-		PutMessage(node, attr::kAuthor, AuthorsMessage(paper));
+		PutMessage(writer, attr::kAuthor, AuthorsMessage(paper));
 	else if (paper.authors.empty())
 		spdlog::debug("no authors to write");
 
 	// access: replaced on every run
-	PutString(node, attr::kUrl, SourcePage(paper), true);		// (without one, what is there stays: the address that a citation gave)
-	Replace(node, attr::kContentUrl, paper.FullTextUrl());
-	Replace(node, attr::kOaStatus, paper.oaStatus.empty() && paper.fromOpenAlex ? "closed" : paper.oaStatus);
+	PutString(writer, attr::kUrl, SourcePage(paper), true);		// (without one, what is there stays: the address that a citation gave)
+	Replace(writer, attr::kContentUrl, paper.FullTextUrl());
+	Replace(writer, attr::kOaStatus, paper.oaStatus.empty() && paper.fromOpenAlex ? "closed" : paper.oaStatus);
 	if (paper.locations.empty())
 		node.RemoveAttr(attr::kEncoding);
 	else
-		PutMessage(node, attr::kEncoding, EncodingMessage(paper));
+		PutMessage(writer, attr::kEncoding, EncodingMessage(paper));
 	if (paper.citedByCount >= 0) {
 		int32 count = paper.citedByCount;
-		node.WriteAttr(attr::kCitationCount, B_INT32_TYPE, 0, &count, sizeof(count));
+		writer.Int32(attr::kCitationCount, count);
 	}
-	return B_OK;
 }
 
 }	// namespace
@@ -313,11 +304,16 @@ status_t
 WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywall, bool overwrite,
 	const std::vector<Reference>& references)
 {
-	status_t result = WriteFields(node, paper, overwrite);
-	if (result != B_OK)
-		return result;
-	result = PutMessage(node, attr::kState,
-		StateMessage(outcome::kOk, doiSource, paper.openAlexId, unpaywall, references, paper.service));
+	sensei::AttrWriter writer(node);
+	if (writer.Status() != B_OK)
+		return writer.Status();
+	WriteFields(writer, paper, overwrite);
+	// (the state says that the lookup was done: not after a failed write, so that it is done again)
+	if (writer.Status() == B_OK)
+		PutMessage(writer, attr::kState,
+			StateMessage(outcome::kOk, doiSource, paper.openAlexId, unpaywall, references, paper.service));
+	// (a file that cannot be written is a failure of the whole step)
+	const status_t result = writer.Finish(RecordPage(paper).c_str());
 	node.Sync();
 	return result;
 }
@@ -326,7 +322,11 @@ WritePaper(BNode& node, const Paper& paper, const char* doiSource, bool unpaywal
 status_t
 WriteReference(BNode& node, const Paper& paper, bool overwrite)
 {
-	const status_t result = WriteFields(node, paper, overwrite);
+	sensei::AttrWriter writer(node);
+	if (writer.Status() != B_OK)
+		return writer.Status();
+	WriteFields(writer, paper, overwrite);
+	const status_t result = writer.Finish(RecordPage(paper).c_str());
 	node.Sync();
 	return result;
 }
@@ -335,16 +335,18 @@ WriteReference(BNode& node, const Paper& paper, bool overwrite)
 status_t
 WriteNotFound(BNode& node, const char* statusName)
 {
-	return PutMessage(node, attr::kState, StateMessage(statusName, "", "", false, std::vector<Reference>()));
+	sensei::AttrWriter writer(node);
+	return PutMessage(writer, attr::kState, StateMessage(statusName, "", "", false, std::vector<Reference>()));
 }
 
 
 status_t
 WriteDocumentTitle(BNode& node, const std::string& title, bool overwrite)
 {
-	status_t result = PutString(node, attr::kTitle, title, overwrite);
+	sensei::AttrWriter writer(node);
+	status_t result = PutString(writer, attr::kTitle, title, overwrite);
 	if (result == B_OK)
-		result = PutMessage(node, attr::kState,
+		result = PutMessage(writer, attr::kState,
 			StateMessage(outcome::kTitleFromDocument, "", "", false, std::vector<Reference>()));
 	node.Sync();
 	return result;
@@ -582,21 +584,23 @@ WriteWebPage(BNode& node, const WebPage& page, bool overwrite)
 	status_t result = node.InitCheck();
 	if (result != B_OK)
 		return result;
-	result = PutString(node, attr::kUrl, page.url, true);
+	sensei::AttrWriter writer(node);
+	result = PutString(writer, attr::kUrl, page.url, true);
 	if (result != B_OK)
 		return result;
-	PutString(node, attr::kTitle, page.title, overwrite);
-	PutString(node, attr::kCreator, Join(page.authors), overwrite);
-	PutString(node, attr::kPublisher, page.publisher, overwrite);
-	PutString(node, attr::kLanguage, page.language, overwrite);
+	PutString(writer, attr::kTitle, page.title, overwrite);
+	PutString(writer, attr::kCreator, Join(page.authors), overwrite);
+	PutString(writer, attr::kPublisher, page.publisher, overwrite);
+	PutString(writer, attr::kLanguage, page.language, overwrite);
 	// what the page of an article gives: where its PDF is, and its DOI (which is never replaced: it says which work this is)
-	PutString(node, attr::kContentUrl, page.pdfUrl, overwrite);
-	PutString(node, attr::kIdentifier, page.doi, false);
+	PutString(writer, attr::kContentUrl, page.pdfUrl, overwrite);
+	PutString(writer, attr::kIdentifier, page.doi, false);
 	const time_t date = ParseDate(page.date);
 	if (date != (time_t) -1 && (overwrite || !HasValue(node, attr::kDate)))
-		node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date));
+		writer.Time(attr::kDate, date);
 	node.Sync();
-	return B_OK;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish(page.url.c_str());
 }
 
 
@@ -606,20 +610,22 @@ WriteWork(BNode& node, const WorkFields& fields)
 	status_t result = node.InitCheck();
 	if (result != B_OK)
 		return result;
-	PutString(node, attr::kTitle, fields.title, false);
-	PutString(node, attr::kCreator, Join(fields.authors), false);
-	PutString(node, attr::kIdentifier, fields.doi, false);
-	PutString(node, attr::kArxivId, fields.arxivId, false);
-	PutString(node, attr::kBibliographicCitation, fields.citation, false);
-	PutString(node, attr::kUrl, fields.url, false);
-	PutString(node, attr::kIsPartOf, fields.venue, false);
+	sensei::AttrWriter writer(node);
+	PutString(writer, attr::kTitle, fields.title, false);
+	PutString(writer, attr::kCreator, Join(fields.authors), false);
+	PutString(writer, attr::kIdentifier, fields.doi, false);
+	PutString(writer, attr::kArxivId, fields.arxivId, false);
+	PutString(writer, attr::kBibliographicCitation, fields.citation, false);
+	PutString(writer, attr::kUrl, fields.url, false);
+	PutString(writer, attr::kIsPartOf, fields.venue, false);
 	if (fields.year > 0 && !HasValue(node, attr::kDate)) {
 		time_t date = ParseDate(std::to_string(fields.year));
 		if (date != (time_t) -1)
-			node.WriteAttr(attr::kDate, B_TIME_TYPE, 0, &date, sizeof(date));
+			writer.Time(attr::kDate, date);
 	}
 	node.Sync();
-	return B_OK;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 

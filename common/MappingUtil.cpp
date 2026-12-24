@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "MappingUtil.h"
+#include "AttrWriter.h"
 #include <sen/Sen.h>
 #include <sen/Sensei.h>
+#include <sen/SenProvenance.h>
 
 MappingUtil::MappingUtil()
 {
@@ -182,14 +184,15 @@ status_t MappingUtil::MapMsgToAttrs(const BMessage *attrMsg, entry_ref* targetRe
                         continue;
                     }
                 }
-                ssize_t attrSize = node.WriteAttr(key, type, 0, data, dataSize);
-                if (attrSize < 0) {
-                    printf("failed to write attribute '%s' to file %s: %s\n", key, targetRef->name, strerror(attrSize));
-                    return attrSize;    // maps to system error if negative
+                const status_t written = sensei::AttrWriter(node).Write(key, type, data, dataSize);
+                if (written != B_OK) {
+                    printf("failed to write attribute '%s' to file %s: %s\n", key, targetRef->name, strerror(written));
+                    return written;
                 }
             }
         }
     }
+    // (the caller ends the step and notes who wrote the file, see AttrWriter::Finish())
     return B_OK;
 }
 

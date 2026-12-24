@@ -46,7 +46,7 @@ public:
 private:
 	status_t		_FindOrCreate(const entry_ref& paper, const paperboy::Stay& stay, entry_ref* found, bool* created);
 	bool			_FindByRor(const std::string& rorId, const entry_ref& near, entry_ref* found);
-	void			_WriteAttributes(const entry_ref& institution, const paperboy::Stay& stay);
+	void			_WriteAttributes(const entry_ref& institution, const paperboy::Stay& stay, const entry_ref& source);
 	status_t		_Relate(const entry_ref& person, const entry_ref& institution, const paperboy::Stay& stay);
 	/** the paper comes from the institution (the Source Institution relation, stored at the paper: the same institution of several authors is one relation) */
 	status_t		_RelatePaper(const entry_ref& paper, const entry_ref& institution, double confidence);

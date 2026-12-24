@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "App.h"
+#include "../../common/AttrWriter.h"
 #include "Authors.h"
 #include "BookQuery.h"
 #include "BookRanking.h"
@@ -31,10 +32,12 @@
 #include "../../common/Classification.h"
 #include "../../common/Notice.h"
 #include "../../common/ThumbnailUtil.h"
+#include "../../common/FileList.h"
 #include <sen/SenAbout.h>
 #include <sen/SenList.h>
 #include <sen/SenChoice.h>
 #include <sen/SenPluginSettings.h>
+#include <sen/SenProvenance.h>
 #include <sen/Sen.h>
 #include <sen/Sensei.h>
 
@@ -177,15 +180,20 @@ void App::ShowError(const char* message)
 
 void App::RefsReceived(BMessage *message)
 {
+    // (a list of files, as one request: each as if it had been asked for alone, FileList.h. The reply of a file is also what is written to it: each has its own)
     BMessage reply(sensei::cmd::kResult);
-    status_t result = Enrich(message, &reply);
-
-    if (result == B_CANCELED)
-        printf("cancelled, nothing was changed.\n");
-    else if (result != B_OK)
+    const status_t result = sensei::ForEachFile(*message, [this, &reply](BMessage& one) {
+        BMessage found(sensei::cmd::kResult);
+        const status_t status = Enrich(&one, &found);
+        if (status == B_CANCELED)
+            printf("cancelled, nothing was changed.\n");
+        else if (status == B_OK && !fAuto)
+            sensei::Notify("SEN Book Enricher", BString("Book enriched (") << fSource << ")", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
+        reply = found;
+        return status;
+    });
+    if (result != B_OK && result != B_CANCELED)
         fExitCode = 1;
-    else if (!fAuto)
-        sensei::Notify("SEN Book Enricher", BString("Book enriched (") << fSource << ")", fEnrichedRef.name, true, &fEnrichedRef);   // (a script that asked for --auto does not need to be told)
 
     reply.AddInt32(sensei::key::kResult, result);
     reply.AddString(sen::key::kDetail, strerror(result));
@@ -193,9 +201,7 @@ void App::RefsReceived(BMessage *message)
     printf("reply message:\n");
     reply.PrintToStream();
 
-    // we don't expect a reply but run into a race condition with the app
-    // being deleted too early, resulting in a malloc assertion failure.
-    message->SendReply(&reply, this);
+    sensei::AnswerIfWaiting(*message, reply);
 
     Quit();
 }
@@ -243,6 +249,7 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
     fMapper->AddAlias(OPENLIBRARY_API_AUTHOR_KEY, "author_key");
     fMapper->AddAlias(OPENLIBRARY_API_COVER_KEY, "cover_i");
 
+    fOrigin.clear();    // (of the book before this one in a batch)
     status_t result = FetchBookMetadata(&ref, reply);
 
     if (result == B_CANCELED)
@@ -294,12 +301,20 @@ status_t App::Enrich(BMessage *message, BMessage *reply)
         return result;
     }
     fEnrichedRef = resultRef;
+    {
+        BNode node(&resultRef);
+        sensei::AttrWriter writer(node);
+        // (addresses are only ever added to those of the file, also when nothing else is overwritten)
+        BString addresses;
+        if (!fOverwrite && reply->FindString(sen::onto::books::attr::kSameAs, &addresses) == B_OK)
+            writer.String(sen::onto::books::attr::kSameAs, addresses.String());
+        result = writer.Finish(fOrigin.c_str());
+    }
+    if (result != B_OK) {
+        ShowError("Failed to write back metadata.");
+        return result;
+    }
     status_t bookResult = B_OK;
-
-    // (addresses are only ever added to those of the file, also when nothing else is overwritten)
-    BString addresses;
-    if (!fOverwrite && reply->FindString(sen::onto::books::attr::kSameAs, &addresses) == B_OK)
-        BNode(&resultRef).WriteAttrString(sen::onto::books::attr::kSameAs, &addresses);
 
     // fetch cover image
     const char* coverId = reply->GetString(OPENLIBRARY_API_COVER_KEY);
@@ -713,6 +728,9 @@ status_t App::FetchBookMetadata(const entry_ref* ref, BMessage *resultMsg)
         if (link[0] != '\0')
             links.push_back(link);
     }
+    // (the record that the data is taken from: the work, not the page of the DOI, which is only an identifier)
+    if (!links.empty() && links.front() != bookFound.GetString("sen:doi", ""))
+        fOrigin = links.front();
     for (const std::string& link : links)      // (one value each: the attribute joins them as a list)
         resultBook.AddString("openlibrary_work_url", link.c_str());
     fSubjects.clear();

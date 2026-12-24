@@ -78,4 +78,10 @@ int BestCrossrefMatch(const std::vector<CrossrefWork>& works, const std::string&
  */
 std::string SourcePage(const Paper& paper);
 
+/**
+ * @brief The address of the record at the service that the data of a paper was taken from (its origin): the work at OpenAlex, the abstract at arXiv, else SourcePage().
+ * "" for a paper that no service told of.
+ */
+std::string RecordPage(const Paper& paper);
+
 }	// namespace paperboy

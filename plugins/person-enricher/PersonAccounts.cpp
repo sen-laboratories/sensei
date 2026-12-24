@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
  */
 #include "PersonAccounts.h"
+#include "../../common/AttrWriter.h"
 
 #include <Entry.h>
 #include <Messenger.h>
@@ -17,6 +18,7 @@
 #include <sen/Sen.h>
 #include <sen/SenMessages.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
 #include "../../common/EntityFile.h"
 #include "core/ServiceIcons.h"
@@ -48,24 +50,24 @@ ReadString(BNode& node, const char* attribute)
 
 
 void
-WriteIfEmpty(BNode& node, const char* attribute, const std::string& value)
+WriteIfEmpty(sensei::AttrWriter& file, const char* attribute, const std::string& value)
 {
 	attr_info info;
-	if (value.empty() || node.GetAttrInfo(attribute, &info) == B_OK)
+	if (value.empty() || file.Node().GetAttrInfo(attribute, &info) == B_OK)
 		return;
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(attribute, value);
 }
 
 
 void
-WriteOrRemove(BNode& node, const char* attribute, const std::string& value)
+WriteOrRemove(sensei::AttrWriter& file, const char* attribute, const std::string& value)
 {
 	if (value.empty()) {
-		node.RemoveAttr(attribute);
+		file.Node().RemoveAttr(attribute);
 		return;
 	}
-	if (ReadString(node, attribute) != value)
-		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	if (ReadString(file.Node(), attribute) != value)
+		file.String(attribute, value);
 }
 
 
@@ -122,21 +124,23 @@ WireAccountFile(const entry_ref& file)
 	// (no handle yet, or none that can be told: the file stays as the user left it)
 	if (account.Empty())
 		return B_BAD_VALUE;
-	WriteOrRemove(node, people::attr::kAccountName, account.name);
-	WriteOrRemove(node, people::attr::kAccountService, account.service);
+	sensei::AttrWriter writer(node);
+	WriteOrRemove(writer, people::attr::kAccountName, account.name);
+	WriteOrRemove(writer, people::attr::kAccountService, account.service);
 	// a page that cannot be made from the handle and the service any more would be the page of the account before the change
-	WriteOrRemove(node, people::attr::kAccountProfile, account.profile);
+	WriteOrRemove(writer, people::attr::kAccountProfile, account.profile);
 	// the logo of the service, unless the file has an icon of its own
 	if (HasServiceIconOnly(node)) {
 		size_t size = 0;
 		const unsigned char* icon = AccountIcon(account, &size);
 		if (icon != NULL)
-			node.WriteAttr("BEOS:ICON", B_VECTOR_ICON_TYPE, 0, icon, size);
+			writer.Write("BEOS:ICON", B_VECTOR_ICON_TYPE, icon, size);
 		else
 			node.RemoveAttr("BEOS:ICON");
 	}
+	const status_t written = writer.Finish();
 	node.Sync();
-	return B_OK;
+	return written;
 }
 
 
@@ -209,16 +213,20 @@ HoldAccount(const entry_ref& person, const AccountInfo& account)
 
 	BNode node(&file);
 	if (node.InitCheck() == B_OK) {
-		WriteIfEmpty(node, people::attr::kAccountName, account.name);
-		WriteIfEmpty(node, people::attr::kAccountService, account.service);
-		WriteIfEmpty(node, people::attr::kAccountProfile, account.profile);
+		sensei::AttrWriter writer(node);
+		WriteIfEmpty(writer, people::attr::kAccountName, account.name);
+		WriteIfEmpty(writer, people::attr::kAccountService, account.service);
+		WriteIfEmpty(writer, people::attr::kAccountProfile, account.profile);
 		// (the file has the icon of its service, unless it has one of its own)
 		size_t iconSize = 0;
 		const unsigned char* icon = AccountIcon(account, &iconSize);
 		attr_info iconInfo;
 		if (icon != NULL && node.GetAttrInfo("BEOS:ICON", &iconInfo) != B_OK)
-			node.WriteAttr("BEOS:ICON", B_VECTOR_ICON_TYPE, 0, icon, iconSize);
+			writer.Write("BEOS:ICON", B_VECTOR_ICON_TYPE, icon, iconSize);
+		result = writer.Finish();
 		node.Sync();
+		if (result != B_OK)
+			return result;
 	}
 
 	BMessenger server(sen::kServerSignature);

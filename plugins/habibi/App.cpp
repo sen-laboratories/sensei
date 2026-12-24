@@ -4,6 +4,7 @@
  */
 
 #include "App.h"
+#include "../../common/AttrWriter.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -72,16 +73,15 @@ SetTypes(const entry_ref& ref)
 	status_t status = node.InitCheck();
 	if (status != B_OK)
 		return status;
+	sensei::AttrWriter writer(node);
 	BNodeInfo info(&node);
 	char type[B_MIME_TYPE_LENGTH];
 	if (info.GetType(type) != B_OK || type[0] == '\0')
-		info.SetType(kBibTexType);
+		writer.Type(kBibTexType);
 	BString current;
-	if (node.ReadAttrString(sen::attr::kType, &current) == B_OK && !current.IsEmpty())
-		return B_OK;
-	const char* bibliography = papers::mime::kBibliography;
-	const ssize_t written = node.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, bibliography, strlen(bibliography) + 1);
-	return written > 0 ? B_OK : (status_t) written;
+	if (node.ReadAttrString(sen::attr::kType, &current) != B_OK || current.IsEmpty())
+		writer.String(sen::attr::kType, papers::mime::kBibliography, B_MIME_STRING_TYPE);
+	return writer.Status();
 }
 
 /**

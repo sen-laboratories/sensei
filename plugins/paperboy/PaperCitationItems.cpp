@@ -184,7 +184,9 @@ Materialise(const entry_ref& file, const BMessage& request, BMessage* reply, boo
 				continue;
 			}
 			BNode node(&entity);
-			store::WriteWork(node, fields);
+			const status_t written = store::WriteWork(node, fields);
+			if (written != B_OK)
+				spdlog::warn("could not write the attributes of {}: {}", name, strerror(written));
 			if (created)
 				made++;
 			else

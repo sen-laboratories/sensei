@@ -1692,6 +1692,15 @@ TestSourcePage()
 	CHECK_EQ(SourcePage(paper), "https://arxiv.org/abs/1706.03762");
 	paper.doi = "10.1/x";
 	CHECK_EQ(SourcePage(paper), "https://doi.org/10.1/x");
+
+	// the origin is the record at the service that told of the paper
+	CHECK_EQ(RecordPage(paper), "");
+	paper.service = "openalex";
+	CHECK_EQ(RecordPage(paper), "https://openalex.org/W1");
+	paper.service = "arxiv";
+	CHECK_EQ(RecordPage(paper), "https://arxiv.org/abs/1706.03762");
+	paper.service = "dblp";
+	CHECK_EQ(RecordPage(paper), "https://doi.org/10.1/x");
 }
 
 

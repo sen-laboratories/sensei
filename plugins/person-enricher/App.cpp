@@ -24,6 +24,7 @@
 #include <sen/SenOntoPeople.h>
 #include <sen/SenPluginSettings.h>
 #include <sen/Sensei.h>
+#include <sen/SenProvenance.h>
 
 #include "../../common/Notice.h"
 #include "PersonAccounts.h"
@@ -32,6 +33,8 @@
 #include "core/Hunt.h"
 #include "core/NameMatch.h"
 #include "core/PersonEnricher.h"
+#include "../../common/AttrWriter.h"
+#include "../../common/FileList.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.person-enricher";
 static const char* kUserAgent = "SEN-Robin/0.1 (Haiku; https://sen-labs.org)";
@@ -93,7 +96,7 @@ App::RefsReceived(BMessage* message)
 		fExitCode = 1;
 	reply.AddInt32(sensei::key::kResult, result);
 	reply.AddString(sen::key::kDetail, strerror(result));
-	message->SendReply(&reply, this);
+	sensei::AnswerIfWaiting(*message, reply);
 	Quit();
 }
 
@@ -211,20 +214,18 @@ App::Enrich(BMessage* message, BMessage* reply)
 		return lastResult;
 	}
 
-	for (int32 index = 0; message->FindRef("refs", index, &ref) == B_OK; index++) {
+	return sensei::ForEachFile(*message, [this, wipe, automatic, postsOnly](BMessage& one) -> status_t {
+		entry_ref file;
+		if (one.FindRef("refs", &file) != B_OK)
+			return B_OK;
 		// an Account file (Shoji, after its handle or its service was changed): its page and its icon follow them, nothing is looked for on the net
-		if (IsAccountFile(ref)) {
-			status_t res = WireAccountFile(ref);
-			if (res != B_OK && res != B_BAD_VALUE)
-				lastResult = res;
-			continue;
+		if (IsAccountFile(file)) {
+			const status_t wired = WireAccountFile(file);
+			return wired == B_BAD_VALUE ? B_OK : wired;
 		}
 		BString summary;
-		status_t res = postsOnly ? RefreshPostsOf(ref) : EnrichOne(ref, wipe, automatic, &summary);
-		if (res != B_OK)
-			lastResult = res;
-	}
-	return lastResult;
+		return postsOnly ? RefreshPostsOf(file) : EnrichOne(file, wipe, one.GetBool("auto", automatic), &summary);
+	});
 }
 
 
@@ -243,8 +244,7 @@ App::RefreshPostsOf(const entry_ref& file)
 	// (force: the navigator knows that they are old)
 	if (!RefreshStatus(file, &profile, &enricher, kFeedCacheSeconds, true))
 		return B_ENTRY_NOT_FOUND;
-	WriteStatusAttributes(file, profile);
-	return B_OK;
+	return WriteStatusAttributes(file, profile);
 }
 
 
@@ -322,6 +322,8 @@ ApplyHit(PersonProfile* profile, const HuntHit& hit)
 			profile->sameAs.push_back(link);
 	};
 	addLink(hit.url);
+	if (profile->origin.empty())
+		profile->origin = hit.url;
 	for (const std::string& link : hit.links)
 		addLink(link);
 	if (hit.service == "wikidata" && !hit.orcid.empty())
@@ -551,9 +553,11 @@ App::_CompletePhotoCredit(const entry_ref& file)
 		|| !Hunter::ParseCommonsCredit(data, &maker, &terms) || terms.empty())
 		return false;
 	// (a credit that the user wrote stays; the name of the service alone is no credit)
+	sensei::AttrWriter writer(node);
 	if (node.ReadAttrString(attr::kPhotoCredit, &credit) != B_OK || credit.IsEmpty() || credit == ServiceName("wikidata"))
-		node.WriteAttr(attr::kPhotoCredit, B_STRING_TYPE, 0, maker.c_str(), maker.size() + 1);
-	return node.WriteAttr(attr::kPhotoLicense, B_STRING_TYPE, 0, terms.c_str(), terms.size() + 1) > 0;
+		writer.String(attr::kPhotoCredit, maker);
+	writer.String(attr::kPhotoLicense, terms);
+	return writer.Finish() == B_OK;
 }
 
 

@@ -29,6 +29,7 @@
 #include "InstitutionRelations.h"
 #include "core/InstitutionApi.h"
 #include "core/InstitutionLogo.h"
+#include "../../common/FileList.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.institution-enricher";
 static const char* kUserAgent = "SEN-Campus/0.1 (Haiku; https://sen-labs.org)";
@@ -68,7 +69,7 @@ App::RefsReceived(BMessage* message)
 		fExitCode = 1;
 	reply.AddInt32(sensei::key::kResult, result);
 	reply.AddString(sen::key::kDetail, strerror(result));
-	message->SendReply(&reply, this);
+	sensei::AnswerIfWaiting(*message, reply);
 	Quit();
 }
 
@@ -140,15 +141,13 @@ App::Enrich(BMessage* message, BMessage* reply)
 	const int units = std::max(0, (int) message->GetInt32("units", 0));
 	fDebug = message->GetBool("debug", fDebug);
 
-	entry_ref ref;
-	status_t lastResult = B_OK;
-	for (int32 index = 0; message->FindRef("refs", index, &ref) == B_OK; index++) {
+	return sensei::ForEachFile(*message, [this, wipe, automatic, relations, units](BMessage& one) -> status_t {
+		entry_ref file;
+		if (one.FindRef("refs", &file) != B_OK)
+			return B_OK;
 		BString summary;
-		status_t result = EnrichOne(ref, wipe, automatic, relations, units, &summary);
-		if (result != B_OK)
-			lastResult = result;
-	}
-	return lastResult;
+		return EnrichOne(file, wipe, one.GetBool("auto", automatic), relations, units, &summary);
+	});
 }
 
 

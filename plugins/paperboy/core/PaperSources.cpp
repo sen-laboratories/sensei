@@ -553,4 +553,17 @@ SourcePage(const Paper& paper)
 	return paper.openAlexId.empty() ? std::string() : "https://openalex.org/" + paper.openAlexId;
 }
 
+
+std::string
+RecordPage(const Paper& paper)
+{
+	if (paper.service.empty() && !paper.fromOpenAlex)
+		return std::string();
+	if ((paper.fromOpenAlex || paper.service == "openalex") && !paper.openAlexId.empty())
+		return "https://openalex.org/" + paper.openAlexId;
+	if (paper.service == "arxiv" && !paper.arxivId.empty())
+		return "https://arxiv.org/abs/" + paper.arxivId;
+	return SourcePage(paper);
+}
+
 }	// namespace paperboy

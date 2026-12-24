@@ -4,6 +4,7 @@
  */
 
 #include "Authors.h"
+#include "../../common/AttrWriter.h"
 
 #include <Directory.h>
 #include <File.h>
@@ -22,6 +23,7 @@
 #include <sen/SenMimeTypes.h>
 #include <sen/SenOntoBooks.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
 #include "App.h"
 #include "../../common/BaseEnricher.h"
@@ -233,11 +235,12 @@ AuthorMaker::WriteAttributes(const entry_ref& person, const BMessage& author, co
 	BNode node(&person);
 	if (node.InitCheck() != B_OK)
 		return;
+	sensei::AttrWriter writer(node);
 
 	auto writeString = [&](const char* attribute, const BString& value) {
 		if (value.IsEmpty() || (!fOverwrite && HasAttr(node, attribute)))
 			return;
-		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.String(), value.Length() + 1);
+		writer.String(attribute, value.String());
 	};
 
 	writeString(sen::onto::people::attr::kName, name);
@@ -247,7 +250,12 @@ AuthorMaker::WriteAttributes(const entry_ref& person, const BMessage& author, co
 	time_t birthday;
 	BString born = TextOf(author, "birth_date");
 	if (!born.IsEmpty() && (fOverwrite || !HasAttr(node, sen::onto::people::attr::kBirthDate)) && ParseDate(born, &birthday))
-		node.WriteAttr(sen::onto::people::attr::kBirthDate, B_TIME_TYPE, 0, &birthday, sizeof(birthday));
+		writer.Time(sen::onto::people::attr::kBirthDate, birthday);
+	// (the record of the author at OpenLibrary, if it is one of its keys)
+	BString record;
+	if (BString(key).StartsWith("OL"))
+		record << "https://openlibrary.org/authors/" << key;
+	writer.Finish(record.String());		// (a failure is told by the writer: the person stays as far as it got)
 }
 
 

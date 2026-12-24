@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
  */
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EntityFile.h"
 #include "PaperInstitutions.h"
 
@@ -28,6 +29,7 @@
 #include <sen/SenOntoPeople.h>
 #include <sen/SenRelationViews.h>
 #include <sen/SenTrash.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "PaperConfidence.h"
@@ -82,7 +84,7 @@ InstitutionMaker::Affiliate(const entry_ref& person, const entry_ref& paper, con
 			fMade++;
 			spdlog::info("making institution '{}' ({})", stay.name, stay.rorId);
 		}
-		_WriteAttributes(institution, stay);
+		_WriteAttributes(institution, stay, stay.namedByPaper ? paper : person);
 
 		result = _Relate(person, institution, stay);
 		if (result == B_OK)
@@ -187,17 +189,20 @@ InstitutionMaker::_FindOrCreate(const entry_ref& paper, const Stay& stay, entry_
 
 
 void
-InstitutionMaker::_WriteAttributes(const entry_ref& ref, const Stay& stay)
+InstitutionMaker::_WriteAttributes(const entry_ref& ref, const Stay& stay, const entry_ref& source)
 {
 	BNode node(&ref);
 	if (node.InitCheck() != B_OK)
 		return;
 
 	// only what the file lacks: an institution that was enriched or written by hand is not overwritten by what a paper says of it
+	bool wrote = false;
+	sensei::AttrWriter writer(node);
 	auto put = [&](const char* attribute, const std::string& value) {
 		if (value.empty() || HasAttr(node, attribute))
 			return;
-		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+		writer.String(attribute, value);
+		wrote = true;
 	};
 	put(people::kName, stay.name);
 	put(people::kRor, stay.rorId);
@@ -213,7 +218,13 @@ InstitutionMaker::_WriteAttributes(const entry_ref& ref, const Stay& stay)
 	if (std::find(links.begin(), links.end(), registry) == links.end()) {
 		links.push_back(registry);
 		const std::string joined = sen::list::Join(links, ',');
-		node.WriteAttr(people::kSameAs, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+		writer.String(people::kSameAs, joined);
+		wrote = true;
+	}
+	// (a file that had all of it already stays as whoever wrote it left it)
+	if (wrote) {
+		BNode from(&source);
+		writer.Finish(sen::provenance::OriginOf(from).String());
 	}
 	node.Sync();
 }

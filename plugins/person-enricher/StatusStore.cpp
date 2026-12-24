@@ -4,6 +4,7 @@
  */
 
 #include "StatusStore.h"
+#include "../../common/AttrWriter.h"
 
 #include <Directory.h>
 #include <File.h>
@@ -21,6 +22,7 @@
 #include <set>
 
 #include <sen/SenAttributes.h>
+#include <sen/SenProvenance.h>
 
 #include "core/FeedResolver.h"
 #include "core/FeedText.h"
@@ -46,19 +48,20 @@ WriteMarkdown(const std::string& folder, const std::string& fileName, const std:
 	status_t result = file.InitCheck();
 	if (result != B_OK)
 		return result;
-	file.Write(content.c_str(), content.size());
+	const ssize_t written = file.Write(content.c_str(), content.size());
+	if (written != static_cast<ssize_t>(content.size()))
+		return written < 0 ? static_cast<status_t>(written) : B_IO_ERROR;
 	file.Sync();
 
-	BNodeInfo info(&file);
-	info.SetType("text/markdown");
-	file.WriteAttr("dc:title", B_STRING_TYPE, 0, title.c_str(), title.size() + 1);
-	if (epoch > 0) {
-		const time_t when = (time_t)epoch;
-		file.WriteAttr("dc:date", B_TIME_TYPE, 0, &when, sizeof(when));
-	}
+	sensei::AttrWriter writer(file);
+	writer.Type("text/markdown");
+	writer.String("dc:title", title);
+	if (epoch > 0)
+		writer.Time("dc:date", static_cast<time_t>(epoch));
 	if (!url.empty())
-		file.WriteAttr("schema:url", B_STRING_TYPE, 0, url.c_str(), url.size() + 1);
-	return B_OK;
+		writer.String("schema:url", url);
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish(url.c_str());
 }
 
 
@@ -72,6 +75,7 @@ WriteStatusPosts(const entry_ref& person, const PersonProfile& profile)
 		return B_ERROR;
 
 	std::set<std::string> written;
+	status_t result = B_OK;
 	for (const FeedPost& post : profile.recentPosts) {
 		// the name: the time of the post (a post that has none comes after those that have one: `0000`), then its first words
 		std::string name = post.epoch != 0 ? feedtext::FileDatePrefix(post.epoch) : std::string("0000-00-00 00.00");
@@ -81,7 +85,11 @@ WriteStatusPosts(const entry_ref& person, const PersonProfile& profile)
 		for (int n = 2; written.count(fileName) != 0; n++)		// (two posts of one minute with the same first words)
 			fileName = name + " (" + std::to_string(n) + ").md";
 		written.insert(fileName);
-		WriteMarkdown(folder, fileName, FeedResolver::FormatPostToMarkdown(post, profile.name), post.title, post.epoch, feedtext::WebUrl(post.url));
+		const status_t status = WriteMarkdown(folder, fileName, FeedResolver::FormatPostToMarkdown(post, profile.name), post.title, post.epoch, feedtext::WebUrl(post.url));
+		if (status != B_OK) {
+			fprintf(stderr, "could not write %s: %s\n", fileName.c_str(), strerror(status));
+			result = status;
+		}
 	}
 
 	// what an earlier fetch left (a post that is gone from the feed, the file of the current status) goes
@@ -96,8 +104,8 @@ WriteStatusPosts(const entry_ref& person, const PersonProfile& profile)
 	for (BEntry& old : remove)
 		old.Remove();
 
-	StampStatus(folder, true);
-	return B_OK;
+	StampStatus(folder, result == B_OK);
+	return result;
 }
 
 

@@ -17,7 +17,9 @@
 
 #include <sen/SenList.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EntityFile.h"
 #include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
@@ -38,41 +40,41 @@ HasAttr(BNode& node, const char* attribute)
 
 
 void
-PutString(BNode& node, const char* attribute, const std::string& value, bool overwrite)
+PutString(sensei::AttrWriter& file, const char* attribute, const std::string& value, bool overwrite)
 {
-	if (value.empty() || (!overwrite && HasAttr(node, attribute)))
+	if (value.empty() || (!overwrite && HasAttr(file.Node(), attribute)))
 		return;
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(attribute, value);
 }
 
 
 /** the values are added to the list that the file has (`overwrite`: they are the list); the separator is the one that the ontology says for the attribute */
 void
-PutList(BNode& node, const char* attribute, const std::vector<std::string>& values, bool overwrite)
+PutList(sensei::AttrWriter& file, const char* attribute, const std::vector<std::string>& values, bool overwrite)
 {
 	if (values.empty())
 		return;
 	const char separator = campus::ListSeparatorOf(sen::onto::people::mime::kInstitution, attribute);
 	std::vector<std::string> list;
 	BString existing;
-	if (!overwrite && node.ReadAttrString(attribute, &existing) == B_OK && !existing.IsEmpty())
+	if (!overwrite && file.Node().ReadAttrString(attribute, &existing) == B_OK && !existing.IsEmpty())
 		list = campus::SplitValues(existing.String(), separator);
 	for (const std::string& value : values) {
 		if (std::find(list.begin(), list.end(), value) == list.end())
 			list.push_back(value);
 	}
 	const std::string joined = sen::list::Join(list, separator);
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+	file.String(attribute, joined);
 }
 
 
 void
-PutCount(BNode& node, const char* attribute, int64_t value)
+PutCount(sensei::AttrWriter& file, const char* attribute, int64_t value)
 {
 	if (value < 0)
 		return;
 	const int32 count = value > INT32_MAX ? INT32_MAX : (int32) value;
-	node.WriteAttr(attribute, B_INT32_TYPE, 0, &count, sizeof(count));
+	file.Int32(attribute, count);
 }
 
 const size_t kKeywordTopics = 8;
@@ -142,27 +144,35 @@ WriteInstitution(const entry_ref& file, const institution::Record& record, bool 
 	BNode node(&file);
 	if (node.InitCheck() != B_OK)
 		return node.InitCheck();
+	sensei::AttrWriter writer(node);
 
-	PutString(node, attr::kName, record.name, overwrite);
-	PutString(node, attr::kRor, record.rorId, overwrite);
-	PutString(node, attr::kHomepage, record.homepage, overwrite);
-	PutString(node, attr::kLocality, record.locality, overwrite);
-	PutString(node, attr::kCountry, record.country, overwrite);
-	PutList(node, attr::kInstitutionType, record.types, overwrite);
-	PutList(node, attr::kAlternateName, record.otherNames, overwrite);
-	PutList(node, attr::kSameAs, record.sameAs, false);
-	PutList(node, attr::kSubject, TopicNames(record, kKeywordTopics), overwrite);
+	PutString(writer, attr::kName, record.name, overwrite);
+	PutString(writer, attr::kRor, record.rorId, overwrite);
+	PutString(writer, attr::kHomepage, record.homepage, overwrite);
+	PutString(writer, attr::kLocality, record.locality, overwrite);
+	PutString(writer, attr::kCountry, record.country, overwrite);
+	PutList(writer, attr::kInstitutionType, record.types, overwrite);
+	PutList(writer, attr::kAlternateName, record.otherNames, overwrite);
+	PutList(writer, attr::kSameAs, record.sameAs, false);
+	PutList(writer, attr::kSubject, TopicNames(record, kKeywordTopics), overwrite);
 	// what is counted is the state of the day, whatever the file had
-	PutCount(node, attr::kWorksCount, record.worksCount);
-	PutCount(node, attr::kCitationCount, record.citedByCount);
+	PutCount(writer, attr::kWorksCount, record.worksCount);
+	PutCount(writer, attr::kCitationCount, record.citedByCount);
 
 	// (a file that was no institution yet is one now)
 	char type[B_MIME_TYPE_LENGTH];
 	type[0] = '\0';
 	BNodeInfo info(&node);
 	if (info.GetType(type) != B_OK || type[0] == '\0')
-		info.SetType(sen::onto::people::mime::kInstitution);
-	return B_OK;
+		writer.Type(sen::onto::people::mime::kInstitution);
+	// (the record that the data is taken from: that of the registry, else that of OpenAlex)
+	std::string origin;
+	if (record.HasRor())
+		origin = "https://ror.org/" + record.rorId;
+	else if (!record.openAlexId.empty())
+		origin = "https://openalex.org/" + record.openAlexId;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish(origin.c_str());
 }
 
 
@@ -182,14 +192,16 @@ WriteLogo(const entry_ref& file, const std::string& imageData, const institution
 		return result;
 	// where the logo is from, and what its license asks to say
 	BNode node(&file);
-	PutString(node, attr::kLogo, image.pageUrl, true);
-	PutString(node, attr::kLogoLicense, image.license, true);
+	sensei::AttrWriter writer(node);
+	PutString(writer, attr::kLogo, image.pageUrl, true);
+	PutString(writer, attr::kLogoLicense, image.license, true);
 	const std::string credit = institution::CreditOf(image);
 	if (credit.empty())
 		node.RemoveAttr(attr::kLogoCredit);
 	else
-		PutString(node, attr::kLogoCredit, credit, true);
-	return B_OK;
+		PutString(writer, attr::kLogoCredit, credit, true);
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 
@@ -208,9 +220,11 @@ FindOrMakeInstitution(const entry_ref& beside, const std::string& name, const st
 		return result;
 	if (*created) {
 		BNode node(found);
-		PutString(node, attr::kName, name, false);
-		PutString(node, attr::kRor, rorId, false);
-		PutList(node, attr::kSameAs, std::vector<std::string>{"https://ror.org/" + rorId}, false);
+		sensei::AttrWriter writer(node);
+		PutString(writer, attr::kName, name, false);
+		PutString(writer, attr::kRor, rorId, false);
+		PutList(writer, attr::kSameAs, std::vector<std::string>{"https://ror.org/" + rorId}, false);
+		return writer.Status();
 	}
 	return B_OK;
 }

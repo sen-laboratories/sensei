@@ -44,6 +44,22 @@ ApplyStickyClassifications(const entry_ref& file)
 		return;
 	BMessage request(sen::cmd::kClassificationApplySticky);
 	request.AddRef(sen::key::kSourceRef, &file);
+	sen::contexts::AddTargets(request);
+	BMessage reply;
+	server.SendMessage(&request, &reply, 3000000, 3000000);
+}
+
+/** A file that was there before and belongs to what is being enriched, too: it is put into the contexts that the enrichment is for (only when they were named). */
+inline void
+ApplyTargetContexts(const entry_ref& file)
+{
+	BMessenger server(sen::kServerSignature);
+	if (sen::contexts::Targets().empty() || !server.IsValid())
+		return;
+	BMessage request(sen::cmd::kClassificationApplySticky);
+	request.AddRef(sen::key::kSourceRef, &file);
+	request.AddBool(sen::key::kContextsOnly, true);
+	sen::contexts::AddTargets(request);
 	BMessage reply;
 	server.SendMessage(&request, &reply, 3000000, 3000000);
 }
@@ -60,6 +76,7 @@ ApplyStickyClassificationsLater(const entry_ref& file)
 		return;
 	BMessage request(sen::cmd::kClassificationApplySticky);
 	request.AddRef(sen::key::kSourceRef, &file);
+	sen::contexts::AddTargets(request);
 	server.SendMessage(&request, (BHandler*)NULL, 1000000);
 }
 
@@ -101,6 +118,19 @@ FindOrCreateEntityFile(const entry_ref& beside, const char* mimeType, const char
 		if (directory.InitCheck() == B_OK)
 			folders.push_back(directory);
 	}
+	// (enriching for particular contexts: what one of their Libraries, or the default one, has already is that file, not a second one)
+	if (library == NULL && !sen::contexts::Targets().empty()) {
+		std::vector<std::string> others = sen::contexts::Targets();
+		others.push_back(sen::config::kContextDefault);
+		for (const std::string& context : others) {
+			entry_ref other;
+			if (sen::library::FolderFor(mimeType, &other, context.c_str(), false) == B_OK) {
+				BDirectory directory(&other);
+				if (directory.InitCheck() == B_OK)
+					folders.push_back(directory);
+			}
+		}
+	}
 	BDirectory parent;
 	BEntry besideEntry(&beside);
 	if (besideEntry.InitCheck() == B_OK && besideEntry.GetParent(&parent) == B_OK)
@@ -122,7 +152,10 @@ FindOrCreateEntityFile(const entry_ref& beside, const char* mimeType, const char
 			BNodeInfo(&node).GetType(type);
 			if (strcmp(type, mimeType) == 0 && (!isSame || isSame(node))) {
 				*created = false;
-				return entry.GetRef(found);
+				const status_t got = entry.GetRef(found);
+				if (got == B_OK && classify && library == NULL)
+					ApplyTargetContexts(*found);
+				return got;
 			}
 			if (i == target)
 				taken = true;

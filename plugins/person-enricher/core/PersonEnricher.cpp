@@ -386,8 +386,12 @@ PersonEnricher::_EnrichFromGravatar(PersonProfile* profile, const std::string& i
 		}
 	}
 	std::string jsonBody;
-	if (_Get(GravatarResolver::GravatarProfileUrl(id), kAcceptJson, kProfileCacheSeconds, &jsonBody))
+	if (_Get(GravatarResolver::GravatarProfileUrl(id), kAcceptJson, kProfileCacheSeconds, &jsonBody)) {
 		GravatarResolver::ParseProfileJson(jsonBody, profile);
+		// (never the hash of an e-mail address: it tells the address)
+		if (!isHash && profile->origin.empty())
+			profile->origin = "https://gravatar.com/" + id;
+	}
 	// (the photo that the profile names: for a profile by its name there is no hash of the e-mail address)
 	if (profile->avatarData.empty() && !profile->avatarUrl.empty())
 		_FetchAvatar(profile, "Gravatar");
@@ -434,8 +438,11 @@ PersonEnricher::_EnrichFromGitHub(PersonProfile* profile)
 	if (ghUser.empty())
 		return;
 	std::string ghJson;
-	if (_Get(GitHubResolver::UserApiUrl(ghUser), kAcceptJson, kProfileCacheSeconds, &ghJson))
+	if (_Get(GitHubResolver::UserApiUrl(ghUser), kAcceptJson, kProfileCacheSeconds, &ghJson)) {
 		GitHubResolver::ParseUserJson(ghJson, profile);
+		if (profile->origin.empty())
+			profile->origin = "https://github.com/" + ghUser;
+	}
 
 	// the photo of the account
 	if (profile->avatarData.empty() && fSettings.photo) {
@@ -458,8 +465,12 @@ PersonEnricher::_EnrichFromFediverse(PersonProfile* profile)
 	if (fediHandle.empty())
 		return;
 	const bool hadFeed = !profile->feedUrl.empty();
-	if (_ResolveActor(profile, fediHandle))
+	if (_ResolveActor(profile, fediHandle)) {
 		_FetchAvatar(profile, "Fediverse");
+		const size_t at = fediHandle.find('@');
+		if (at != std::string::npos && profile->origin.empty())
+			profile->origin = "https://" + fediHandle.substr(at + 1) + "/@" + fediHandle.substr(0, at);
+	}
 	if (!hadFeed && !profile->feedUrl.empty())
 		profile->feedService = "mastodon";
 }
@@ -474,8 +485,11 @@ PersonEnricher::_EnrichFromBluesky(PersonProfile* profile)
 		return;
 	const std::string actor = FeedResolver::BlueskyRssUrl(bsky);		// (https://bsky.app/profile/<handle>/rss)
 	std::string profileJson;
-	if (_Get(FeedResolver::BlueskyProfileUrl(bsky), kAcceptJson, kProfileCacheSeconds, &profileJson))
+	if (_Get(FeedResolver::BlueskyProfileUrl(bsky), kAcceptJson, kProfileCacheSeconds, &profileJson)) {
 		FeedResolver::ParseBlueskyProfileJson(profileJson, profile);
+		if (profile->origin.empty())
+			profile->origin = bsky;
+	}
 	_FetchAvatar(profile, "Bluesky");
 	if (profile->feedUrl.empty()) {
 		profile->feedUrl = actor;

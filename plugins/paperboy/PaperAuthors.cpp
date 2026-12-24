@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 SEN Labs e.U.
  */
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EntityFile.h"
 #include "PaperAuthors.h"
 
@@ -28,6 +29,7 @@
 #include <sen/SenOntoBooks.h>
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPeople.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "PaperAffiliations.h"
@@ -157,12 +159,16 @@ AuthorMaker::_Lookup(PersonData* person, std::string* photo)
 		known = true;
 	if (fHttp->Get(OrcidUrl(person->orcid, "employments"), &body, Json()) == B_OK && ParseOrcidEmployments(body, person))
 		known = true;
+	if (known)
+		person->origin = "https://orcid.org/" + person->orcid;
 
 	// the entry of Wikidata with this iD, if the person is notable enough to have one
 	std::string wikidataId;
 	if (fHttp->Get(WikidataSearchUrl(person->orcid), &body, Json()) == B_OK && ParseWikidataSearch(body, &wikidataId)
 			&& fHttp->Get(WikidataEntityUrl(wikidataId), &body, Json()) == B_OK && ParseWikidataEntity(body, wikidataId, person)) {
 		known = true;
+		if (person->origin.empty())
+			person->origin = "https://www.wikidata.org/wiki/" + wikidataId;
 		if (!person->photoFile.empty() && fHttp->Get(CommonsImageUrl(person->photoFile), &body, Json()) == B_OK
 				&& ParseCommonsImage(body, person) && fHttp->Get(person->photoUrl, photo, Image()) != B_OK) {
 			spdlog::info("could not fetch the photo of {}", person->name);
@@ -260,11 +266,12 @@ AuthorMaker::_WriteAttributes(const entry_ref& ref, const PersonData& data)
 	BNode node(&ref);
 	if (node.InitCheck() != B_OK)
 		return;
+	sensei::AttrWriter writer(node);
 
 	auto put = [&](const char* attribute, const std::string& value) {
 		if (value.empty() || (!fOverwrite && HasAttr(node, attribute)))
 			return;
-		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+		writer.String(attribute, value);
 	};
 	namespace people = sen::onto::people::attr;
 
@@ -285,12 +292,12 @@ AuthorMaker::_WriteAttributes(const entry_ref& ref, const PersonData& data)
 				values.push_back(iri);
 		}
 		const std::string joined = sen::list::Join(values, ',');
-		node.WriteAttr(people::kSameAs, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+		writer.String(people::kSameAs, joined);
 	}
 
 	time_t birthday = ParseDate(data.birthDate);
 	if (birthday != (time_t) -1 && (fOverwrite || !HasAttr(node, people::kBirthDate)))
-		node.WriteAttr(people::kBirthDate, B_TIME_TYPE, 0, &birthday, sizeof(birthday));
+		writer.Time(people::kBirthDate, birthday);
 
 	// the photo is somebody else's work: where it is, who made it and under which license
 	if (!data.photoUrl.empty()) {
@@ -298,6 +305,7 @@ AuthorMaker::_WriteAttributes(const entry_ref& ref, const PersonData& data)
 		put(people::kPhotoLicense, data.photoLicense);
 		put(people::kPhotoCredit, data.photoCredit);
 	}
+	writer.Finish(data.origin.c_str());
 	node.Sync();
 }
 

@@ -32,6 +32,7 @@
 #include "MoviePeople.h"
 #include "../../common/Classification.h"
 #include "MovieWriter.h"
+#include "../../common/FileList.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.movie-enricher";
 static const char* kKeyVariable = "SEN_TMDB_KEY";
@@ -222,13 +223,19 @@ void
 App::RefsReceived(BMessage* message)
 {
 	_ReloadSettings();		// (this instance may have been started before the user set the key)
+	// (a list of files, as one request: each as if it had been asked for alone, FileList.h)
 	BMessage reply(sensei::cmd::kResult);
-	status_t result = Enrich(message, &reply);
+	const status_t result = sensei::ForEachFile(*message, [this, &reply](BMessage& one) {
+		BMessage found(sensei::cmd::kResult);
+		const status_t status = Enrich(&one, &found);
+		reply = found;
+		return status;
+	});
 	if (result != B_OK && result != B_CANCELED)
 		fExitCode = 1;
 	reply.AddInt32(sensei::key::kResult, result);
 	reply.AddString(sen::key::kDetail, strerror(result));
-	message->SendReply(&reply, this);
+	sensei::AnswerIfWaiting(*message, reply);
 	Quit();
 }
 
@@ -495,7 +502,11 @@ App::Enrich(BMessage* message, BMessage* reply)
 	summary << details.title.c_str();
 	if (!credits.empty() && !sen::plugins::ExtractEntitiesIntoFiles()) {
 		// (the settings of SEN say: no entities of their own, only the names in the attributes of the movie)
-		movie::WriteNames(ref, credits, fOverwrite);
+		result = movie::WriteNames(ref, credits, fOverwrite);
+		if (result != B_OK) {
+			ShowError("Failed to write the metadata to the file.");
+			return result;
+		}
 		printf("entities are kept in the attributes: the names of the director and the cast written, no people made.\n");
 	} else if (!credits.empty()) {
 		TmdbPeople source(fHttp, fSettings.apiKey, fSettings.language);

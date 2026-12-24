@@ -4,6 +4,7 @@
  */
 
 #include "Paperboy.h"
+#include "../../common/AttrWriter.h"
 
 #include <algorithm>
 #include <cctype>
@@ -38,6 +39,7 @@
 #include <sen/SenPluginSettings.h>
 #include <sen/SenSocketHttp.h>
 #include <sen/Sensei.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "../../common/Classification.h"
@@ -742,8 +744,11 @@ Paperboy::_WritePageCount(const entry_ref& file, bool replace)
 		return;
 	BPath path(&file);
 	const int32 pages = CountPages(path.Path());
-	if (pages > 0)
-		node.WriteAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages));
+	if (pages > 0) {
+		sensei::AttrWriter writer(node);
+		writer.Int32(sen::onto::papers::attr::kNumberOfPages, pages);
+		writer.Finish();
+	}
 }
 
 
@@ -782,7 +787,7 @@ Paperboy::_ShareThumbnail(const entry_ref& from, const entry_ref& to, bool repla
 	int32 pages = 0;
 	if (source.ReadAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages)) == (ssize_t)sizeof(pages)
 			&& (replace || target.GetAttrInfo(sen::onto::papers::attr::kNumberOfPages, &info) != B_OK))
-		target.WriteAttr(sen::onto::papers::attr::kNumberOfPages, B_INT32_TYPE, 0, &pages, sizeof(pages));
+		sensei::AttrWriter(target).Int32(sen::onto::papers::attr::kNumberOfPages, pages);
 	if (!fSettings.thumbnail || source.GetAttrInfo(THUMBNAIL_ATTR_NAME, &info) != B_OK || info.size <= 0 || info.size > 4 * 1024 * 1024)
 		return;
 	attr_info has;
@@ -1051,7 +1056,11 @@ Paperboy::Enrich(entry_ref* file, BMessage* reply, bool wipe)
 		fSummary = std::string("Could not write the attributes of ") + file->name + ": " + strerror(status);
 		return status;
 	}
-	store::SetSemanticType(*file);
+	status = store::SetSemanticType(*file);
+	if (status != B_OK) {
+		fSummary = std::string("Could not write the type of ") + file->name + ": " + strerror(status);
+		return status;
+	}
 
 	bool renamed = fSettings.rename && _Rename(file, paper);
 	if (renamed)
@@ -1309,17 +1318,20 @@ Paperboy::FetchPublication(entry_ref* ref, entry_ref* file, std::string* page)
 		fSummary = std::string("The publication could not be saved: ") + strerror(status);
 		return status;
 	}
-	BNodeInfo(&target).SetType("application/pdf");
+	const status_t typed = BNodeInfo(&target).SetType("application/pdf");
 	target.Unset();
 
 	// what is known of the paper, so that it is found again, and the relation to the work
 	store::EnsureIndex(*file);
-	store::SetSemanticType(*file);
+	status = store::SetSemanticType(*file);
 	BNode node(file);
-	if (!paper.title.empty())
-		store::WritePaper(node, paper, source::kAttribute, paper.fromUnpaywall, false, std::vector<paperboy::Reference>());
-	else
-		store::WriteDocumentTitle(node, title, false);
+	const status_t described = !paper.title.empty()
+		? store::WritePaper(node, paper, source::kAttribute, paper.fromUnpaywall, false, std::vector<paperboy::Reference>())
+		: store::WriteDocumentTitle(node, title, false);
+	if (status == B_OK)
+		status = described;
+	if (status == B_OK)
+		status = typed;
 	_WritePageCount(*file, false);
 	if (_WriteThumbnail(*file, false))
 		_ShareThumbnail(*file, reference);
@@ -1329,7 +1341,10 @@ Paperboy::FetchPublication(entry_ref* ref, entry_ref* file, std::string* page)
 	fSummaryTitle = "Cited paper fetched";
 	fSummary = "'" + title + "' from " + url.Host().String() + ", in Publications of the Library.";
 	spdlog::info("{}: {} bytes from {}", fileName, body.size(), from);
-	return B_OK;
+	// (the publication is there and related, but it is not described as it should be: that is told)
+	if (status != B_OK)
+		fSummary += std::string(" Its attributes could not be written: ") + strerror(status);
+	return status;
 }
 
 

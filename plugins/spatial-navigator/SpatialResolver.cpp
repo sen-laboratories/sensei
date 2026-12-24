@@ -28,7 +28,9 @@
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoSpatial.h>
 #include <sen/SenPluginSettings.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/EnrichOnDemand.h"
 #include "../../common/EntityFile.h"
 #include "../../common/Notice.h"
@@ -65,16 +67,10 @@ GeosMessage(const char* format, ...)
 }
 
 void
-PutString(BNode& node, const char* attribute, const std::string& value)
+PutString(sensei::AttrWriter& file, const char* attribute, const std::string& value)
 {
 	if (!value.empty())
-		node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
-}
-
-void
-PutDouble(BNode& node, const char* attribute, double value)
-{
-	node.WriteAttr(attribute, B_DOUBLE_TYPE, 0, &value, sizeof(value));
+		file.String(attribute, value);
 }
 
 }	// namespace
@@ -160,16 +156,18 @@ Resolver::_MakePlace(const entry_ref& beside, const Ancestor& ancestor, entry_re
 	if (created) {
 		BNode node(made);
 		namespace attr = sen::onto::spatial::attr;
-		PutString(node, attr::kTitle, ancestor.label);
-		PutString(node, attr::kSameAs, link);
-		PutString(node, attr::kDescription, ancestor.description);
-		PutString(node, attr::kPlaceType, ancestor.kind);			// (the kind in a word, and as the class at Wikidata)
-		PutString(node, attr::kPlaceTypeUri, ancestor.kindUri);
+		sensei::AttrWriter writer(node);
+		PutString(writer, attr::kTitle, ancestor.label);
+		PutString(writer, attr::kSameAs, link);
+		PutString(writer, attr::kDescription, ancestor.description);
+		PutString(writer, attr::kPlaceType, ancestor.kind);			// (the kind in a word, and as the class at Wikidata)
+		PutString(writer, attr::kPlaceTypeUri, ancestor.kindUri);
 		if (ancestor.hasPosition) {
-			PutDouble(node, attr::kLatitude, ancestor.latitude);
-			PutDouble(node, attr::kLongitude, ancestor.longitude);
+			writer.Double(attr::kLatitude, ancestor.latitude);
+			writer.Double(attr::kLongitude, ancestor.longitude);
 		}
-		PutString(node, sen::attr::kType, sen::onto::spatial::mime::kPlace);
+		PutString(writer, sen::attr::kType, sen::onto::spatial::mime::kPlace);
+		writer.Finish(link.c_str());		// (a failure is told by the writer: the place stays as far as it got, and is not noted as imported)
 		fMade.push_back(*made);
 	}
 	return B_OK;
@@ -288,27 +286,29 @@ Resolver::_MakePoi(const entry_ref& beside, const Poi& poi, entry_ref* made)
 	if (created) {
 		BNode node(made);
 		namespace attr = sen::onto::spatial::attr;
-		PutString(node, attr::kTitle, poi.name);
-		PutString(node, attr::kDescription, poi.description);
+		sensei::AttrWriter writer(node);
+		PutString(writer, attr::kTitle, poi.name);
+		PutString(writer, attr::kDescription, poi.description);
 		std::string otherNames;
 		for (const std::string& other : poi.alternateNames) {
 			if (other.find(',') == std::string::npos)
 				otherNames += (otherNames.empty() ? "" : ",") + other;
 		}
-		PutString(node, attr::kAlternateName, otherNames);
+		PutString(writer, attr::kAlternateName, otherNames);
 		std::string links = link;
 		if (!poi.wikidataId.empty())
 			links += ",https://www.wikidata.org/wiki/" + poi.wikidataId;
-		PutString(node, attr::kSameAs, links);
-		PutString(node, attr::kPlaceType, poi.kind);
-		PutString(node, attr::kPlaceTypeUri, poi.kindUri);
-		PutString(node, attr::kUrl, poi.website);
-		PutString(node, attr::kAddress, poi.address);
-		PutString(node, attr::kPostalCode, poi.postcode);
-		PutString(node, attr::kLocality, poi.locality);
-		PutDouble(node, attr::kLatitude, poi.latitude);
-		PutDouble(node, attr::kLongitude, poi.longitude);
-		PutString(node, sen::attr::kType, sen::onto::spatial::mime::kPlace);
+		PutString(writer, attr::kSameAs, links);
+		PutString(writer, attr::kPlaceType, poi.kind);
+		PutString(writer, attr::kPlaceTypeUri, poi.kindUri);
+		PutString(writer, attr::kUrl, poi.website);
+		PutString(writer, attr::kAddress, poi.address);
+		PutString(writer, attr::kPostalCode, poi.postcode);
+		PutString(writer, attr::kLocality, poi.locality);
+		writer.Double(attr::kLatitude, poi.latitude);
+		writer.Double(attr::kLongitude, poi.longitude);
+		PutString(writer, sen::attr::kType, sen::onto::spatial::mime::kPlace);
+		writer.Finish(link.c_str());		// (a failure is told by the writer: the place stays as far as it got, and is not noted as imported)
 		fMadePois++;
 		// a thing with a Wikidata item can have a picture (a photo, the coat of arms): Spaces finds it in the background, for the first few
 		if (!poi.wikidataId.empty() && fMadePictures < kMaxPoiPictures) {

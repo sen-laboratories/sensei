@@ -4,6 +4,7 @@
  */
 
 #include "PaperNotices.h"
+#include "../../common/AttrWriter.h"
 
 #include <ctime>
 
@@ -15,6 +16,7 @@
 #include <TypeConstants.h>
 
 #include <sen/SenOntoPapers.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "PaperDate.h"
@@ -71,7 +73,9 @@ RaiseStatus(const entry_ref& file, const std::string& status)
 		return;
 	const BString value(status.c_str());
 	const status_t written = node.WriteAttrString(sen::onto::papers::attr::kStatus, &value);
-	if (written != B_OK)
+	if (written == B_OK)
+		sen::provenance::Stamp(node);
+	else
 		spdlog::warn("could not write the status of {}: {}", file.name, strerror(written));
 }
 
@@ -114,8 +118,9 @@ NameAsNotice(entry_ref* file)
 	if (node.ReadAttrString(sen::onto::papers::attr::kTitle, &title) == B_OK) {
 		const std::string plain = PlainNoticeTitle(title.String());
 		if (plain != title.String()) {
-			const BString value(plain.c_str());
-			node.WriteAttrString(sen::onto::papers::attr::kTitle, &value);
+			sensei::AttrWriter writer(node);
+			writer.String(sen::onto::papers::attr::kTitle, plain);
+			writer.Finish();
 		}
 	}
 	NameReference(file, TruncateUtf8(PlainNoticeTitle(file->name), 120));
@@ -137,8 +142,9 @@ NameAsRetracted(entry_ref* file)
 	if (node.ReadAttrString(sen::onto::papers::attr::kTitle, &title) == B_OK) {
 		const std::string plain = PlainTitle(title.String());
 		if (plain != title.String()) {
-			const BString value(plain.c_str());
-			node.WriteAttrString(sen::onto::papers::attr::kTitle, &value);
+			sensei::AttrWriter writer(node);
+			writer.String(sen::onto::papers::attr::kTitle, plain);
+			writer.Finish();
 		}
 	}
 	NameReference(file, RetractedName(TruncateUtf8(PlainTitle(file->name), 108)));

@@ -46,6 +46,7 @@ struct PersonData {
 	std::string birthDate;						///< YYYY-MM-DD, or YYYY if Wikidata knows no more
 	std::string homepage;
 	std::vector<std::string> sameAs;			///< IRIs: ORCID, Wikidata, Wikipedia
+	std::string origin;							///< the record that the data was taken from: that of ORCID, else that of Wikidata
 
 	std::string photoFile;						///< the name of the file at Commons ("Yoshua Bengio 2019 cropped.jpg")
 	std::string photoUrl;						///< the picture, scaled by Commons

@@ -41,9 +41,12 @@
 #include <sen/SenNoteTemplates.h>
 #include <sen/SenOntoJournal.h>
 #include <sen/Sensei.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/Classification.h"
 #include "../../common/EntityFile.h"
+#include "../../common/FileList.h"
 
 namespace journal = sen::onto::journal;
 
@@ -126,13 +129,6 @@ HasAttribute(BNode& node, const char* name)
 {
 	attr_info info;
 	return node.GetAttrInfo(name, &info) == B_OK;
-}
-
-status_t
-WriteString(BNode& node, const char* name, const std::string& value, type_code type = B_STRING_TYPE)
-{
-	const ssize_t written = node.WriteAttr(name, type, 0, value.c_str(), value.size() + 1);
-	return written < 0 ? (status_t) written : B_OK;
 }
 
 bool
@@ -289,12 +285,18 @@ App::RefsReceived(BMessage* message)
 	// application of its type (it is the one that names the type): the note is shown
 	fHandled = true;
 	const bool enrich = message->HasBool("wipe");
-	entry_ref ref;
-	for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++) {
-		if (!enrich)
-			_Open(ref);
-		else if (_Sync(ref) != B_OK)
+	if (enrich) {
+		const status_t result = sensei::ForEachFile(*message, [this](BMessage& one) -> status_t {
+			entry_ref file;
+			const status_t found = one.FindRef("refs", &file);
+			return found == B_OK ? _Sync(file) : found;
+		});
+		if (result != B_OK)
 			fExitCode = 1;
+	} else {
+		entry_ref ref;
+		for (int32 i = 0; message->FindRef("refs", i, &ref) == B_OK; i++)
+			_Open(ref);
 	}
 	PostMessage(B_QUIT_REQUESTED);
 }
@@ -471,18 +473,19 @@ App::_MakeNote(const entry_ref& folder, notes::Values values, entry_ref* made)
 
 	BEntry entry(&directory, name.c_str());
 	status = entry.GetRef(made);
-	BNode node(&entry);
-	if (status == B_OK)
-		status = BNodeInfo(&node).SetType(kNoteType);
-	if (status == B_OK)
-		status = WriteString(node, sen::attr::kType, journal::mime::kJournalEntry, B_MIME_STRING_TYPE);
 	if (status != B_OK)
 		return status;
-	const time_t day = DateValue(values.day);
-	node.WriteAttr(journal::attr::kDate, B_TIME_TYPE, 0, &day, sizeof(day));
-	WriteString(node, journal::attr::kEntryKind, values.kind);
-	WriteString(node, journal::attr::kTitle, values.title);
-	WriteString(node, journal::attr::kTemplateUsed, templateName);
+	BNode node(&entry);
+	sensei::AttrWriter writer(node);
+	writer.Type(kNoteType);
+	writer.String(sen::attr::kType, journal::mime::kJournalEntry, B_MIME_STRING_TYPE);
+	writer.Time(journal::attr::kDate, DateValue(values.day));
+	writer.String(journal::attr::kEntryKind, values.kind);
+	writer.String(journal::attr::kTitle, values.title);
+	writer.String(journal::attr::kTemplateUsed, templateName);
+	// (a note without its day and kind would not be found again: that is a failure)
+	if (writer.Status() != B_OK)
+		return writer.Status();
 	sensei::ApplyStickyClassifications(*made);
 	// (the tags that the template says are the tags of the new entry, and its labels)
 	_Sync(*made);
@@ -647,11 +650,12 @@ App::_Sync(const entry_ref& file)
 	if (status != B_OK)
 		return status;
 
+	sensei::AttrWriter writer(node);
 	BString type;
 	if (node.ReadAttrString("BEOS:TYPE", &type) != B_OK || type.IsEmpty())
-		BNodeInfo(&node).SetType(kNoteType);
+		writer.Type(kNoteType);
 	if (node.ReadAttrString(sen::attr::kType, &type) != B_OK || type.IsEmpty())
-		WriteString(node, sen::attr::kType, journal::mime::kJournalEntry, B_MIME_STRING_TYPE);
+		writer.String(sen::attr::kType, journal::mime::kJournalEntry, B_MIME_STRING_TYPE);
 
 	notes::Settings settings;
 	notes::LoadSettings(&settings);
@@ -679,15 +683,14 @@ App::_Sync(const entry_ref& file)
 	};
 	notes::Day day;
 	if (!HasAttribute(node, journal::attr::kDate) && notes::ParseDate(first({"date", "journal_date"}), &day)) {
-		const time_t value = DateValue(day);
-		node.WriteAttr(journal::attr::kDate, B_TIME_TYPE, 0, &value, sizeof(value));
+		writer.Time(journal::attr::kDate, DateValue(day));
 	}
 	const std::string kind = first({"kind", "entry_kind", "type"});
 	if (!HasAttribute(node, journal::attr::kEntryKind) && notes::IsKind(kind))
-		WriteString(node, journal::attr::kEntryKind, kind);
+		writer.String(journal::attr::kEntryKind, kind);
 	const std::string title = first({"title"});
 	if (!HasAttribute(node, journal::attr::kTitle) && !title.empty())
-		WriteString(node, journal::attr::kTitle, title);
+		writer.String(journal::attr::kTitle, title);
 	std::vector<std::string> tags;
 	for (const char* key : {"tags", "keywords"}) {
 		const auto hit = fields.find(key);
@@ -696,7 +699,7 @@ App::_Sync(const entry_ref& file)
 	}
 	// (tags of the front matter are taken once: when the list was emptied afterwards, the attribute stays, empty, so that they do not come back)
 	if (!tags.empty() && !HasAttribute(node, journal::attr::kSubject))
-		WriteString(node, journal::attr::kSubject, removed == 0 ? sen::note::JoinTags(sen::note::SplitTags(sen::note::JoinTags(tags))) : "");
+		writer.String(journal::attr::kSubject, removed == 0 ? sen::note::JoinTags(sen::note::SplitTags(sen::note::JoinTags(tags))) : "");
 
 	BString subject;
 	node.ReadAttrString(journal::attr::kSubject, &subject);
@@ -713,7 +716,8 @@ App::_Sync(const entry_ref& file)
 		const int32 linked = maker.Make(file, std::vector<std::string>(), labels);
 		fprintf(stderr, "%s: %d label(s)\n", file.name, (int) linked);
 	}
-	return B_OK;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 

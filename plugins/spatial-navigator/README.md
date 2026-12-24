@@ -35,12 +35,12 @@ A place that has **no position yet** (one that was made with an address only) ha
 A thing that has a file of the type Place (by its OpenStreetMap link, `schema:sameAs`) is that file. One that has not is **made in the Library** (`~/Library/<context>/Places`) with its name (in the language
 of the system if the thing has it), its OpenStreetMap link (and the Wikidata link, if it has one), position, **kind** (`supermarket`, `cafe`, `place of worship`, from the tags `amenity`, `shop`, `tourism`...,
 and the tag as `schema:additionalType`), web site and address; the first twelve of them that have a Wikidata item are enriched in the background by Spaces, which finds their **picture** (the photo, the coat of arms) and outline; for the others, enrich the ones you want (OpenStreetMap has no picture of its own). Two things of one name
-(a supermarket chain) are told apart by the number at OpenStreetMap in the name of the file. The source of the relation (`prov:wasAttributedTo`) is the Overpass API.
+(a supermarket chain) are told apart by the number at OpenStreetMap in the name of the file. The origin of the relation (`pav:importedFrom`) is the Overpass API.
 
 **What a relation says about itself.** A place that the shapes were compared for has the property **Kind** (`SEN:REL:Kind`), the name of the relation in words (`non-tangential proper part`, `tangential proper part`, `externally connected`,
 `partially overlapping`, `equal`; the opposite directions of the first two say `(inverse)`), and the hidden property **RCC-8** (`SEN:REL:Rcc8`), the code that the comparison gave (`NTPP`, `NTPPi`, `TPP`, `TPPi`, `EC`,
-`PO`, `EQ`), which is what a program asks for. A place that Wikidata says contains this one ("located in") has neither: no shapes were compared, and "located in" says nothing about the border. Where a relation comes from is its
-**provenance** (`prov:wasAttributedTo`): this plugin's signature for what it worked out from the shapes, `https://www.wikidata.org/wiki/Property:P131` for what Wikidata said. That is also why a place at the edge of its parent
+`PO`, `EQ`), which is what a program asks for. A place that Wikidata says contains this one ("located in") has neither: no shapes were compared, and "located in" says nothing about the border. The **provenance** of a relation
+(`pav:importedBy`) is the signature of this plugin; what Wikidata said has its **origin** (`pav:importedFrom`, `https://www.wikidata.org/wiki/Property:P131`) as well. That is also why a place at the edge of its parent
 (a district of Vienna that reaches the city limit: really *covered by*) can be in the list from Wikidata only: the simplified outlines of the two cross a little, which the shapes call *overlaps*.
 
 **Opening a place of a relation** is the same from everywhere: a double click on the file of the relation in its folder, and a click on the place in the menu of the relation, both open the place with the application of its type (Shoji,

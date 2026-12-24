@@ -24,7 +24,7 @@ REL=SEN:REL:x-vnd.sen-labs.relation.spatial.located-near
 check "the Location was looked up (it has a title)" test -n "$(catattr -d dc:title "Point A" 2>/dev/null)"
 check "the Location is located near a place (the relation is stored)" test -n "$(catattr -d $REL "Point A" 2>/dev/null)"
 check "the place is the church, not a point of interest at the same position" grep -q "located near Karlskirche" run.log
-check "the relation says who made it" sh -c "catattr -d $REL 'Point A' | grep -q 'prov:wasAttributedTo'"
+check "the relation says who made it" sh -c "catattr -d $REL 'Point A' | grep -q 'pav:importedBy'"
 
 # what the run made: the Place is removed again (found: it stays). The server enriches the new place in the background (the picture): that is waited for, else it would find the place gone
 sleep 25

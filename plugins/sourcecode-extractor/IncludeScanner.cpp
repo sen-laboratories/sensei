@@ -4,6 +4,7 @@
  */
 
 #include "IncludeScanner.h"
+#include "../../common/AttrWriter.h"
 
 #include <Mime.h>
 #include <Node.h>
@@ -45,15 +46,18 @@ SetSemanticType(const char* path, const std::string& type)
 	// the Haiku type first: a file with META:TYPE and without BEOS:TYPE is taken for an entry of the MIME database
 	BNodeInfo info(&node);
 	char haikuType[B_MIME_TYPE_LENGTH];
-	if (info.GetType(haikuType) != B_OK || haikuType[0] == '\0')
-		info.SetType(kSourceCodeType);
+	sensei::AttrWriter writer(node);
+	if (info.GetType(haikuType) != B_OK || haikuType[0] == '\0') {
+		if (writer.Type(kSourceCodeType) != B_OK)
+			return;
+	}
 
 	BString current;
 	if (node.ReadAttrString(sen::attr::kType, &current) == B_OK && current == type.c_str())
 		return;
 
-	ssize_t written = node.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, type.c_str(), type.size() + 1);
-	if (written < 0)
+	const status_t written = writer.String(sen::attr::kType, type, B_MIME_STRING_TYPE);
+	if (written != B_OK)
 		spdlog::warn("could not set {} of {}: {}", sen::attr::kType, path, strerror(written));
 	else
 		spdlog::info("{} of {} is {}", sen::attr::kType, path, type);

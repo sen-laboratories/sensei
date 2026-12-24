@@ -4,6 +4,7 @@
  */
 
 #include "PaperWork.h"
+#include "../../common/AttrWriter.h"
 
 #include <Messenger.h>
 #include <Roster.h>
@@ -33,6 +34,7 @@
 #include <sen/SenOntoCore.h>
 #include <sen/SenOntoPapers.h>
 #include <sen/SenTrash.h>
+#include <sen/SenProvenance.h>
 #include <spdlog/spdlog.h>
 
 #include "../../common/EntityFile.h"
@@ -257,10 +259,14 @@ KeepBookmark(const entry_ref& reference, const std::string& address, const std::
 	status = folder.CreateFile(fileName.c_str(), &file, true);
 	if (status != B_OK)
 		return status;
-	BNodeInfo(&file).SetType(kBookmarkType);
-	file.WriteAttr(kBookmarkAddress, B_STRING_TYPE, 0, address.c_str(), address.size() + 1);
-	file.WriteAttr(kBookmarkTitle, B_STRING_TYPE, 0, title.c_str(), title.size() + 1);
+	sensei::AttrWriter writer(file);
+	writer.Type(kBookmarkType);
+	writer.String(kBookmarkAddress, address);
+	writer.String(kBookmarkTitle, title);
+	status = writer.Finish();
 	file.Sync();
+	if (status != B_OK)
+		return status;
 	status = BEntry(&folder, fileName.c_str()).GetRef(&bookmark);
 	if (status != B_OK)
 		return status;
@@ -493,14 +499,18 @@ StoreAbstract(const entry_ref& work, const std::string& abstract, const std::str
 		if (file.SetSize(0) != B_OK || file.WriteAt(0, content.data(), content.size()) != static_cast<ssize_t>(content.size()))
 			return B_IO_ERROR;
 	}
-	BNodeInfo(&file).SetType("text/markdown");
+	sensei::AttrWriter writer(file);
+	writer.Type("text/markdown");
 	// (what it is, besides being Markdown; a type that someone gave it stays)
 	BString semantic;
 	if (file.ReadAttrString(sen::attr::kType, &semantic) != B_OK || semantic.IsEmpty())
-		file.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, sen::onto::papers::mime::kAbstract, strlen(sen::onto::papers::mime::kAbstract) + 1);
+		writer.String(sen::attr::kType, sen::onto::papers::mime::kAbstract, B_MIME_STRING_TYPE);
 	if (!tag.empty())
-		file.WriteAttr(attr::kLanguage, B_STRING_TYPE, 0, tag.c_str(), tag.size() + 1);
+		writer.String(attr::kLanguage, tag);
+	result = writer.Finish(sen::provenance::OriginOf(node).String());
 	file.Sync();
+	if (result != B_OK)
+		return result;
 
 	entry_ref description;
 	result = BEntry(&folder, name.c_str()).GetRef(&description);

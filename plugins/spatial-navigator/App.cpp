@@ -28,6 +28,7 @@
 
 #include "SpatialRelations.h"
 #include "SpatialResolver.h"
+#include "../../common/FileList.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.spatial-navigator";
 /** the source of a relation that Wikidata says: the property P131, "located in the administrative territorial entity" */
@@ -93,15 +94,15 @@ App::_Resolve(BMessage* message)
 			if (target.nearby && target.distanceMetres >= 0)
 				item.AddInt32(sen::onto::spatial::attr::kDistance, target.distanceMetres);
 			// what it is: in words for people (Kind) and the code of the Region Connection Calculus that the shapes gave (Rcc8). A place that Wikidata says contains this one has neither: no
-			// shapes were compared, "located in" says nothing about the border. Where the relation comes from is its provenance: this plugin worked it out from the shapes, or Wikidata said it
+			// shapes were compared, "located in" says nothing about the border. Its provenance is this plugin; where it was taken from a source on the web, that is its origin: Wikidata said it
 			// (the property "located in the administrative territorial entity")
+			item.AddString(sen::onto::core::attr::kRelProvenance, kApplicationSignature);
 			if (target.nearby) {
 				// (a named thing in the area: no shapes were compared; it is where OpenStreetMap says it is)
-				item.AddString(sen::onto::core::attr::kRelProvenance, kOverpassApi);
+				item.AddString(sen::onto::core::attr::kRelOrigin, kOverpassApi);
 			} else if (target.fromWikidata) {
-				item.AddString(sen::onto::core::attr::kRelProvenance, kWikidataLocatedIn);
+				item.AddString(sen::onto::core::attr::kRelOrigin, kWikidataLocatedIn);
 			} else {
-				item.AddString(sen::onto::core::attr::kRelProvenance, kApplicationSignature);
 				item.AddString(sen::attr::kRelationKind, spatial::KindOf(target.relation).c_str());
 				item.AddString(sen::attr::kRelationRcc8, spatial::CodeOf(target.relation).c_str());
 			}
@@ -115,6 +116,7 @@ App::_Resolve(BMessage* message)
 			BMessenger server(sen::kServerSignature);
 			if (server.IsValid()) {
 				BMessage enrich(sen::cmd::kEnrichRefs);
+				sensei::PassOn(enrich);
 				for (const entry_ref& made : resolver.Made())
 					enrich.AddRef("refs", &made);
 				enrich.AddBool("wipe", false);

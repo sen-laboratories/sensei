@@ -73,6 +73,9 @@ public:
 	const std::string&		Summary() const { return fSummary; }
 
 private:
+	/** a step failed to write the file: says it in the summary; @return @p status */
+	status_t				_NotWritten(const entry_ref& file, const char* title, status_t status);
+
 	Options					fOptions;
 	std::string				fSummaryTitle, fSummary;
 };

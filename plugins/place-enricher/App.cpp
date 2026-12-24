@@ -40,6 +40,7 @@
 #include "../../common/Notice.h"
 #include "../../common/ThumbnailUtil.h"
 #include "PlaceWriter.h"
+#include "../../common/FileList.h"
 
 static const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.place-enricher";
 // what the services are told that we are (Nominatim and Wikimedia want a program that says what it is and where to find it)
@@ -238,13 +239,19 @@ void
 App::RefsReceived(BMessage* message)
 {
 	_ReloadSettings();		// (this instance may have been started before the user changed the settings)
+	// (a list of files, as one request: each as if it had been asked for alone, FileList.h)
 	BMessage reply(sensei::cmd::kResult);
-	status_t result = Enrich(message, &reply);
+	const status_t result = sensei::ForEachFile(*message, [this, &reply](BMessage& one) {
+		BMessage found(sensei::cmd::kResult);
+		const status_t status = Enrich(&one, &found);
+		reply = found;
+		return status;
+	});
 	if (result != B_OK && result != B_CANCELED)
 		fExitCode = 1;
 	reply.AddInt32(sensei::key::kResult, result);
 	reply.AddString(sen::key::kDetail, strerror(result));
-	message->SendReply(&reply, this);
+	sensei::AnswerIfWaiting(*message, reply);
 	Quit();
 }
 
@@ -836,6 +843,7 @@ App::RelatePlace(const entry_ref& file, const place::Hit& hit, const std::string
 		if (result != B_OK)
 			return result;
 		BMessage enrich(sen::cmd::kEnrichRefs);
+		sensei::PassOn(enrich);
 		enrich.AddRef("refs", &placeRef);
 		enrich.AddBool("wipe", false);
 		enrich.AddBool("auto", true);

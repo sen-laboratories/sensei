@@ -74,6 +74,14 @@ Ask(BMessage* request, BMessage* answer)
 		return status;
 	}
 
+	// (an enrichment is answered at its end only for a sender who waits: the others are told each file, if they name a messenger)
+	if (request->what == sensei::cmd::kEnrich || (request->what == B_REFS_RECEIVED && !request->HasBool(sen::conf::kSelf))) {
+		status = BMessenger((const char*) NULL, team).SendMessage(request, answer, 10 * 1000000LL, 120 * 1000000LL);
+		if (status != B_OK)
+			std::fprintf(stderr, "no answer: %s\n", strerror(status));
+		return status;
+	}
+
 	Collector* collector = new Collector();
 	collector->Run();
 	status = BMessenger((const char*) NULL, team).SendMessage(request, BMessenger(collector));

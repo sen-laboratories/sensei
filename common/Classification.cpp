@@ -81,6 +81,9 @@ ClassificationMaker::ClassificationMaker()
 	// the current context: a classification entity belongs to the context that it is made in (the default one is no place for them)
 	std::vector<std::string> names;
 	sen::contexts::List(&names, &fContext);
+	// (an enrichment for particular contexts: what one of them has is used, a new one is made in the first)
+	if (!sen::contexts::Targets().empty())
+		fContext = sen::contexts::Targets().front();
 }
 
 
@@ -134,13 +137,18 @@ ClassificationMaker::_FindOrCreate(Known* known, const std::string& term, entry_
 	// what is there: asked once for the type (a type without a folder has none: the server answers with an error then, which is no reason to stop)
 	if (!known->loaded) {
 		known->loaded = true;
-		BMessage find(sen::cmd::kClassificationFind), answer;
-		find.AddString(sen::key::kType, known->type.c_str());
-		find.AddString(sen::key::kContext, fContext.c_str());
-		if (AskServer(server, &find, &answer) == B_OK && answer.GetInt32(sen::key::kResult, B_OK) == B_OK) {
-			entry_ref ref;
-			for (int32 index = 0; answer.FindRef("refs", index, &ref) == B_OK; index++)
-				known->entities.push_back(ref);
+		std::vector<std::string> contexts = sen::contexts::Targets();
+		if (contexts.empty())
+			contexts.push_back(fContext);
+		for (const std::string& context : contexts) {
+			BMessage find(sen::cmd::kClassificationFind), answer;
+			find.AddString(sen::key::kType, known->type.c_str());
+			find.AddString(sen::key::kContext, context.c_str());
+			if (AskServer(server, &find, &answer) == B_OK && answer.GetInt32(sen::key::kResult, B_OK) == B_OK) {
+				entry_ref ref;
+				for (int32 index = 0; answer.FindRef("refs", index, &ref) == B_OK; index++)
+					known->entities.push_back(ref);
+			}
 		}
 	}
 	for (const entry_ref& ref : known->entities) {

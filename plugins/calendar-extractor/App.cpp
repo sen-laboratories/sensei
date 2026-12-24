@@ -26,6 +26,7 @@
 #include <sen/Sensei.h>
 
 #include "core/IcsText.h"
+#include "../../common/FileList.h"
 #include "../../common/Notice.h"
 #include <sen/SenPluginSettings.h>
 
@@ -334,13 +335,21 @@ App::_Handle(BMessage* message)
 		}
 		default:
 		{
-			if (fNotify)
-				sensei::NotifyStarted("SEN Calendar Extractor", "Enriching event", ref.name);
-			result = service.Enrich(&ref, &reply);
-			if (fNotify)
-				sensei::Notify("SEN Calendar Extractor", service.SummaryTitle().c_str(), service.Summary().c_str(), result == B_OK, &ref);
-			else if (!service.Summary().empty())
-				std::cout << service.Summary() << std::endl;
+			// (a list of files, one after the other)
+			result = sensei::ForEachFile(*message, [this, &service, &reply](BMessage& one) {
+				entry_ref file;
+				status_t enriched = one.FindRef("refs", &file);
+				if (enriched != B_OK)
+					return enriched;
+				if (fNotify)
+					sensei::NotifyStarted("SEN Calendar Extractor", "Enriching event", file.name);
+				enriched = service.Enrich(&file, &reply);
+				if (fNotify)
+					sensei::Notify("SEN Calendar Extractor", service.SummaryTitle().c_str(), service.Summary().c_str(), enriched == B_OK, &file);
+				else if (!service.Summary().empty())
+					std::cout << service.Summary() << std::endl;
+				return enriched;
+			});
 			break;
 		}
 	}
@@ -348,8 +357,11 @@ App::_Handle(BMessage* message)
 	reply.AddString(sen::key::kDetail, service.Summary().empty() ? strerror(result) : service.Summary().c_str());
 	if (result != B_OK && result != B_ENTRY_NOT_FOUND)
 		fExitCode = 1;
-	// the command line has nobody to answer, the server does; a reply that nobody takes is ignored
-	message->SendReply(&reply, this);
+	// the command line has nobody to answer; the server waits for what it asked, but not for an enrichment
+	if (what == sensei::cmd::kIdentify || what == sensei::cmd::kExtract || what == sensei::cmd::kMaterialise || what == sensei::cmd::kResolve)
+		message->SendReply(&reply, this);
+	else
+		sensei::AnswerIfWaiting(*message, reply);
 	return result;
 }
 

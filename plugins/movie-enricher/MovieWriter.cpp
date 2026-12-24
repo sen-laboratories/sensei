@@ -14,7 +14,9 @@
 #include <sen/SenList.h>
 #include <sen/SenOntoMovies.h>
 #include <sen/SenSettingsPath.h>
+#include <sen/SenProvenance.h>
 
+#include "../../common/AttrWriter.h"
 #include "../../common/ThumbnailUtil.h"
 #include "ListSeparator.h"
 
@@ -30,19 +32,19 @@ HasAttr(BNode& node, const char* attribute)
 }
 
 void
-PutString(BNode& node, const char* attribute, const std::string& value, bool overwrite)
+PutString(sensei::AttrWriter& file, const char* attribute, const std::string& value, bool overwrite)
 {
-	if (value.empty() || (!overwrite && HasAttr(node, attribute)))
+	if (value.empty() || (!overwrite && HasAttr(file.Node(), attribute)))
 		return;
-	node.WriteAttr(attribute, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(attribute, value);
 }
 
 void
-PutList(BNode& node, const char* attribute, const std::vector<std::string>& values, bool overwrite)
+PutList(sensei::AttrWriter& file, const char* attribute, const std::vector<std::string>& values, bool overwrite)
 {
 	if (values.empty())
 		return;
-	PutString(node, attribute, sen::list::Join(values, ListSeparatorOf(sen::onto::movies::mime::kMovie, attribute)), overwrite);
+	PutString(file, attribute, sen::list::Join(values, ListSeparatorOf(sen::onto::movies::mime::kMovie, attribute)), overwrite);
 }
 
 }	// namespace
@@ -55,24 +57,25 @@ WriteMovie(const entry_ref& file, const Details& d, bool overwrite)
 	status_t result = node.InitCheck();
 	if (result != B_OK)
 		return result;
+	sensei::AttrWriter writer(node);
 
 	namespace attr = sen::onto::movies::attr;
-	PutString(node, attr::kTitle, d.title, overwrite);
+	PutString(writer, attr::kTitle, d.title, overwrite);
 	if (d.originalTitle != d.title)
-		PutString(node, attr::kOriginalTitle, d.originalTitle, overwrite);
+		PutString(writer, attr::kOriginalTitle, d.originalTitle, overwrite);
 
 	int64_t released = 0;
 	if (!d.releaseDate.empty() && sen::settings::ParseTime(d.releaseDate, &released) && (overwrite || !HasAttr(node, attr::kReleaseDate))) {
 		const time_t value = (time_t)released;
-		node.WriteAttr(attr::kReleaseDate, B_TIME_TYPE, 0, &value, sizeof(value));
+		writer.Time(attr::kReleaseDate, value);
 	}
-	PutString(node, attr::kDuration, DurationIso(d.runtime), overwrite);
-	PutString(node, attr::kDescription, d.overview, overwrite);
-	PutList(node, attr::kGenre, d.genres, overwrite);
-	PutList(node, attr::kInLanguage, d.languages, overwrite);
-	PutList(node, attr::kCountryOfOrigin, d.countries, overwrite);
-	PutString(node, attr::kImage, "https://www.themoviedb.org/movie/" + std::to_string(d.id), overwrite);
-	PutString(node, attr::kPosterLicense, "The Movie Database (TMDB)", overwrite);
+	PutString(writer, attr::kDuration, DurationIso(d.runtime), overwrite);
+	PutString(writer, attr::kDescription, d.overview, overwrite);
+	PutList(writer, attr::kGenre, d.genres, overwrite);
+	PutList(writer, attr::kInLanguage, d.languages, overwrite);
+	PutList(writer, attr::kCountryOfOrigin, d.countries, overwrite);
+	PutString(writer, attr::kImage, "https://www.themoviedb.org/movie/" + std::to_string(d.id), overwrite);
+	PutString(writer, attr::kPosterLicense, "The Movie Database (TMDB)", overwrite);
 
 	// the links: the ones that the file has stay, the ones of TMDB are added (the link of TMDB is how the movie is found again)
 	const char separator = ListSeparatorOf(sen::onto::movies::mime::kMovie, attr::kSameAs);
@@ -88,14 +91,15 @@ WriteMovie(const entry_ref& file, const Details& d, bool overwrite)
 			links.push_back(link);
 	}
 	const std::string joined = sen::list::Join(links, separator);
-	node.WriteAttr(attr::kSameAs, B_STRING_TYPE, 0, joined.c_str(), joined.size() + 1);
+	writer.String(attr::kSameAs, joined);
 
 	// the semantic type: what a file is for SEN (Shoji shows its form for it); its type for Haiku stays
 	if (!HasAttr(node, sen::attr::kType)) {
 		const std::string type = sen::onto::movies::mime::kMovie;
-		node.WriteAttr(sen::attr::kType, B_STRING_TYPE, 0, type.c_str(), type.size() + 1);
+		writer.String(sen::attr::kType, type);
 	}
-	return B_OK;
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish(("https://www.themoviedb.org/movie/" + std::to_string(d.id)).c_str());
 }
 
 
@@ -107,9 +111,10 @@ WriteNames(const entry_ref& file, const std::vector<Credit>& credits, bool overw
 	if (result != B_OK)
 		return result;
 	namespace attr = sen::onto::movies::attr;
-	PutList(node, attr::kDirector, NamesWithRole(credits, "Director"), overwrite);
-	PutList(node, attr::kActor, NamesWithRole(credits, "Actor"), overwrite);
-	return B_OK;
+	sensei::AttrWriter writer(node);
+	PutList(writer, attr::kDirector, NamesWithRole(credits, "Director"), overwrite);
+	PutList(writer, attr::kActor, NamesWithRole(credits, "Actor"), overwrite);
+	return writer.Status();
 }
 
 

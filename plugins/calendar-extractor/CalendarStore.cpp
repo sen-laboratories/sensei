@@ -4,6 +4,7 @@
  */
 
 #include "CalendarStore.h"
+#include "../../common/AttrWriter.h"
 
 #include <Directory.h>
 #include <File.h>
@@ -22,6 +23,7 @@
 #include <sen/SenAttributes.h>
 #include <sen/SenRelationViews.h>
 #include <sen/SenOntoTemporal.h>
+#include <sen/SenProvenance.h>
 
 namespace calendar {
 namespace store {
@@ -34,24 +36,23 @@ const char* const kMarker = "<!-- SEN calendar extractor: made from the calendar
 
 /** a string attribute; an empty text takes the attribute away */
 void
-PutString(BNode& node, const char* name, const std::string& value)
+PutString(sensei::AttrWriter& file, const char* name, const std::string& value)
 {
 	if (value.empty()) {
-		node.RemoveAttr(name);
+		file.Node().RemoveAttr(name);
 		return;
 	}
-	node.WriteAttr(name, B_STRING_TYPE, 0, value.c_str(), value.size() + 1);
+	file.String(name, value);
 }
 
 void
-PutTime(BNode& node, const char* name, bool present, int64_t value)
+PutTime(sensei::AttrWriter& file, const char* name, bool present, int64_t value)
 {
 	if (!present) {
-		node.RemoveAttr(name);
+		file.Node().RemoveAttr(name);
 		return;
 	}
-	const time_t t = (time_t)value;
-	node.WriteAttr(name, B_TIME_TYPE, 0, &t, sizeof(t));
+	file.Time(name, (time_t)value);
 }
 
 }	// namespace
@@ -79,33 +80,36 @@ SetTypes(const entry_ref& file, const char* semanticType)
 	// (the Haiku type first: a file with META:TYPE and no BEOS:TYPE is taken for an entry of the MIME database)
 	BNodeInfo info(&node);
 	char haikuType[B_MIME_TYPE_LENGTH];
-	if (info.GetType(haikuType) != B_OK || haikuType[0] == '\0')
-		info.SetType("text/calendar");
+	if (info.GetType(haikuType) != B_OK || haikuType[0] == '\0') {
+		status = info.SetType("text/calendar");
+		if (status != B_OK)
+			return status;
+	}
 	if (semanticType == NULL)
 		return B_OK;
 	BString current;
 	if (node.ReadAttrString(sen::attr::kType, &current) == B_OK && current == semanticType)
 		return B_OK;
-	const ssize_t written = node.WriteAttr(sen::attr::kType, B_MIME_STRING_TYPE, 0, semanticType, strlen(semanticType) + 1);
-	return written == (ssize_t)strlen(semanticType) + 1 ? B_OK : (written < 0 ? (status_t)written : B_IO_ERROR);
+	return sensei::AttrWriter(node).String(sen::attr::kType, semanticType, B_MIME_STRING_TYPE);
 }
 
 
 status_t
 WriteEvent(BNode& node, const Facts& facts)
 {
-	PutString(node, temporal::attr::kTitle, facts.title);
-	PutString(node, temporal::attr::kDescription, facts.summary);
-	PutString(node, temporal::attr::kUid, facts.uid);
-	PutString(node, temporal::attr::kLocation, facts.location);
-	PutString(node, temporal::attr::kOrganizer, facts.organizer);
-	PutString(node, temporal::attr::kEventStatus, facts.status);
-	PutString(node, temporal::attr::kAttendanceMode, facts.attendanceMode);
-	PutString(node, temporal::attr::kUrl, facts.url);
-	PutString(node, temporal::attr::kMeetingUrl, facts.meetingUrl);
-	PutString(node, temporal::attr::kMeetingType, facts.meetingType);
-	PutString(node, temporal::attr::kRecurrence, facts.recurrence);
-	PutString(node, temporal::attr::kRepeats, facts.repeats);
+	sensei::AttrWriter writer(node);
+	PutString(writer, temporal::attr::kTitle, facts.title);
+	PutString(writer, temporal::attr::kDescription, facts.summary);
+	PutString(writer, temporal::attr::kUid, facts.uid);
+	PutString(writer, temporal::attr::kLocation, facts.location);
+	PutString(writer, temporal::attr::kOrganizer, facts.organizer);
+	PutString(writer, temporal::attr::kEventStatus, facts.status);
+	PutString(writer, temporal::attr::kAttendanceMode, facts.attendanceMode);
+	PutString(writer, temporal::attr::kUrl, facts.url);
+	PutString(writer, temporal::attr::kMeetingUrl, facts.meetingUrl);
+	PutString(writer, temporal::attr::kMeetingType, facts.meetingType);
+	PutString(writer, temporal::attr::kRecurrence, facts.recurrence);
+	PutString(writer, temporal::attr::kRepeats, facts.repeats);
 	{
 		// (a list attribute is one text with the separator of the attribute between the entries)
 		std::string people;
@@ -114,26 +118,29 @@ WriteEvent(BNode& node, const Facts& facts)
 				people += ";";
 			people += person;
 		}
-		PutString(node, temporal::attr::kAttendees, people);
+		PutString(writer, temporal::attr::kAttendees, people);
 	}
-	PutTime(node, temporal::attr::kStartDate, facts.hasStart, facts.startUnix);
-	PutTime(node, temporal::attr::kEndDate, facts.hasEnd, facts.endUnix);
-	PutString(node, temporal::attr::kStartDateEdtf, facts.startEdtf);
-	PutString(node, temporal::attr::kEndDateEdtf, facts.endEdtf);
-	PutString(node, temporal::attr::kDuration, facts.hasEnd ? std::string() : facts.duration);
-	return B_OK;
+	PutTime(writer, temporal::attr::kStartDate, facts.hasStart, facts.startUnix);
+	PutTime(writer, temporal::attr::kEndDate, facts.hasEnd, facts.endUnix);
+	PutString(writer, temporal::attr::kStartDateEdtf, facts.startEdtf);
+	PutString(writer, temporal::attr::kEndDateEdtf, facts.endEdtf);
+	PutString(writer, temporal::attr::kDuration, facts.hasEnd ? std::string() : facts.duration);
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 
 status_t
 WriteCalendar(BNode& node, const std::string& name, const std::string& description, int32 events, int64_t first, int64_t last, bool hasTimes)
 {
-	PutString(node, temporal::attr::kTitle, name);
-	PutString(node, temporal::attr::kDescription, description);
-	node.WriteAttr(temporal::attr::kEventCount, B_INT32_TYPE, 0, &events, sizeof(events));
-	PutTime(node, temporal::attr::kStartDate, hasTimes, first);
-	PutTime(node, temporal::attr::kEndDate, hasTimes, last);
-	return B_OK;
+	sensei::AttrWriter writer(node);
+	PutString(writer, temporal::attr::kTitle, name);
+	PutString(writer, temporal::attr::kDescription, description);
+	writer.Int32(temporal::attr::kEventCount, events);
+	PutTime(writer, temporal::attr::kStartDate, hasTimes, first);
+	PutTime(writer, temporal::attr::kEndDate, hasTimes, last);
+	// (a file that cannot be written is a failure of the whole step)
+	return writer.Finish();
 }
 
 
@@ -213,10 +220,13 @@ WriteDescriptionFile(const entry_ref& beside, const std::string& baseName, const
 	text += markdown;
 	if (file.Write(text.data(), text.size()) != (ssize_t)text.size())
 		return B_IO_ERROR;
-	BNodeInfo info(&file);
-	info.SetType("text/markdown");
+	sensei::AttrWriter writer(file);
+	writer.Type("text/markdown");
 	if (!title.empty())
-		PutString(file, temporal::attr::kTitle, title);
+		writer.String(temporal::attr::kTitle, title);
+	status = writer.Finish();
+	if (status != B_OK)
+		return status;
 	BEntry made(&parent, name.c_str());
 	return created != NULL ? made.GetRef(created) : B_OK;
 }
@@ -319,7 +329,9 @@ CreateCalendarFile(const entry_ref& folder, const std::string& title, const std:
 		if (file.Write(text.data(), text.size()) != (ssize_t)text.size())
 			return B_IO_ERROR;
 		file.Sync();
-		BNodeInfo(&file).SetType(mimeType);
+		status = BNodeInfo(&file).SetType(mimeType);
+		if (status != B_OK)
+			return status;
 		return BEntry(&directory, name.c_str()).GetRef(created);
 	}
 	return B_NAME_IN_USE;

@@ -38,6 +38,7 @@
 #include "PaperStore.h"
 #include "PaperWork.h"
 #include "Paperboy.h"
+#include "../../common/FileList.h"
 
 const char* kApplicationSignature = "application/x-vnd.sen-plugin.sen-labs.paperboy";
 
@@ -350,6 +351,9 @@ App::RefsReceived(BMessage* message)
 {
 	// B_REFS_RECEIVED is how the server asks for the extraction; a double click on the file of a citation (this plugin is the application of the type) opens the work that is cited
 	_ReloadSettings();
+	// (a quiet request asks nothing: the best match, FileList.h)
+	if (message->GetBool(sen::key::kQuiet, false))
+		fSettings.choose = false;
 	entry_ref first;
 	if (message->FindRef("refs", &first) == B_OK) {
 		// an item of a menu is the target with the properties of the relation (the place in the cited work): it is opened, never enriched
@@ -494,7 +498,12 @@ App::_Handle(BMessage* message)
 			result = _Service()->Identify(ref, &reply);
 			break;
 		case sensei::cmd::kEnrich:
-			result = _Enrich(&ref, &reply, message->GetBool("wipe", false));
+			// (a list of files, one after the other)
+			result = sensei::ForEachFile(*message, [this, &reply](BMessage& one) {
+				entry_ref file;
+				const status_t found = one.FindRef("refs", &file);
+				return found == B_OK ? _Enrich(&file, &reply, one.GetBool("wipe", false)) : found;
+			});
 			break;
 		case sensei::cmd::kResolve:
 			result = _Service()->Resolve(ref, message->GetString(sen::key::kRelationType, ""), &reply);
@@ -519,8 +528,11 @@ App::_Handle(BMessage* message)
 	if (fDebug)
 		reply.PrintToStream();
 
-	// the command line has nobody to answer, the server does; a reply that nobody takes is ignored
-	message->SendReply(&reply, this);
+	// the command line has nobody to answer; the server waits for what it asked, but not for an enrichment
+	if (what == sensei::cmd::kEnrich)
+		sensei::AnswerIfWaiting(*message, reply);
+	else
+		message->SendReply(&reply, this);
 
 	// The paper whose citations were just worked out is enriched, too, if nobody has done that yet: as with Enrich, with the same settings. After the answer, so that the
 	// folder that waits for the citations is not held up.

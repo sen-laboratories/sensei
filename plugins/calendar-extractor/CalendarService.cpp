@@ -5,6 +5,7 @@
 
 #include <time.h>
 #include "CalendarService.h"
+#include "../../common/AttrWriter.h"
 
 #include <Directory.h>
 #include <fs_attr.h>
@@ -29,6 +30,7 @@
 #include <sen/SenOntoTemporal.h>
 #include <sen/SenRecurrence.h>
 #include <sen/Sensei.h>
+#include <sen/SenProvenance.h>
 
 #include "../../common/EntityFile.h"
 #include "CalendarStore.h"
@@ -36,6 +38,7 @@
 #include "core/CalendarSettings.h"
 #include "core/IcsText.h"
 #include "core/IcsWrite.h"
+#include "../../common/FileList.h"
 
 namespace temporal = sen::onto::temporal;
 namespace people = sen::onto::people;
@@ -252,17 +255,20 @@ ResolvePlace(const entry_ref& file, const BMessage& libraries, BMessage* reply)
 	}
 	if (created) {
 		BNode node(&ref);
-		node.WriteAttr(spatial::attr::kTitle, B_STRING_TYPE, 0, name.c_str(), name.size() + 1);
+		sensei::AttrWriter writer(node);
+		writer.String(spatial::attr::kTitle, name);
 		if (event.location.size() > name.size())
-			node.WriteAttr(spatial::attr::kAddress, B_STRING_TYPE, 0, event.location.c_str(), event.location.size() + 1);
+			writer.String(spatial::attr::kAddress, event.location);
 		if (event.hasGeo) {
-			node.WriteAttr(spatial::attr::kLatitude, B_DOUBLE_TYPE, 0, &event.latitude, sizeof(double));
-			node.WriteAttr(spatial::attr::kLongitude, B_DOUBLE_TYPE, 0, &event.longitude, sizeof(double));
+			writer.Double(spatial::attr::kLatitude, event.latitude);
+			writer.Double(spatial::attr::kLongitude, event.longitude);
 		}
+		writer.Finish();		// (a failure is told by the writer: the place stays as far as it got)
 		// a place that is new has no outline or picture: Spaces enriches it in the background
 		BMessenger server(sen::kServerSignature);
 		if (server.IsValid()) {
 			BMessage enrich(sen::cmd::kEnrichRefs);
+			sensei::PassOn(enrich);
 			enrich.AddRef("refs", &ref);
 			enrich.AddBool("wipe", false);
 			enrich.AddBool("auto", true);
@@ -346,6 +352,15 @@ CalendarService::Identify(const entry_ref& file, BMessage* reply)
 
 
 status_t
+CalendarService::_NotWritten(const entry_ref& file, const char* title, status_t status)
+{
+	fSummaryTitle = title;
+	fSummary = std::string("The attributes of ") + file.name + " could not be written: " + strerror(status) + ".";
+	return status;
+}
+
+
+status_t
 CalendarService::Enrich(entry_ref* file, BMessage* reply)
 {
 	fSummaryTitle.clear();
@@ -370,7 +385,9 @@ CalendarService::Enrich(entry_ref* file, BMessage* reply)
 			last = any ? std::max(last, end) : end;
 			any = true;
 		}
-		calendar::store::SetTypes(*file, temporal::mime::kCalendar);
+		status_t status = calendar::store::SetTypes(*file, temporal::mime::kCalendar);
+		if (status != B_OK)
+			return _NotWritten(*file, "Calendar not enriched", status);
 		reply->AddString(sensei::key::kSemanticType, temporal::mime::kCalendar);
 		BNode node(file);
 		std::string name = calendar.name;
@@ -381,7 +398,9 @@ CalendarService::Enrich(entry_ref* file, BMessage* reply)
 			if (dot != std::string::npos && dot > 0)
 				name = name.substr(0, dot);
 		}
-		calendar::store::WriteCalendar(node, name, calendar.description, (int32)events.size(), first, last, any);
+		status = calendar::store::WriteCalendar(node, name, calendar.description, (int32)events.size(), first, last, any);
+		if (status != B_OK)
+			return _NotWritten(*file, "Calendar not enriched", status);
 		fSummaryTitle = "Calendar enriched";
 		fSummary = std::string(file->name) + " has " + std::to_string(events.size()) + " events" + (calendar.name.empty() ? "" : " (" + calendar.name + ")") + ".";
 		return B_OK;
@@ -391,12 +410,11 @@ CalendarService::Enrich(entry_ref* file, BMessage* reply)
 	const calendar::Facts facts = calendar::FactsOf(calendar, event, fOptions.namePattern);
 	status_t status = calendar::store::SetTypes(*file, temporal::mime::kEvent);
 	if (status != B_OK)
-		return status;
+		return _NotWritten(*file, "Event not enriched", status);
 	{
 		BNode node(file);
-		if ((status = node.InitCheck()) != B_OK)
-			return status;
-		calendar::store::WriteEvent(node, facts);
+		if ((status = calendar::store::WriteEvent(node, facts)) != B_OK)
+			return _NotWritten(*file, "Event not enriched", status);
 	}
 	reply->AddString(sensei::key::kSemanticType, temporal::mime::kEvent);
 
@@ -637,10 +655,12 @@ CalendarService::Resolve(const entry_ref& file, const char* type, const BMessage
 			}
 			BNode node(&ref);
 			BString current;
+			sensei::AttrWriter writer(node);
 			if (node.ReadAttrString(people::attr::kName, &current) != B_OK || current.IsEmpty())
-				node.WriteAttr(people::attr::kName, B_STRING_TYPE, 0, name.c_str(), name.size() + 1);
+				writer.String(people::attr::kName, name);
 			if (!email.empty() && (node.ReadAttrString(people::attr::kMbox, &current) != B_OK || current.IsEmpty()))
-				node.WriteAttr(people::attr::kMbox, B_STRING_TYPE, 0, email.c_str(), email.size() + 1);
+				writer.String(people::attr::kMbox, email);
+			writer.Finish();
 			BMessage item;
 			item.AddRef(sen::key::kTargetRef, &ref);
 			item.AddString(sen::attr::kRelationLabel, "attendee");
