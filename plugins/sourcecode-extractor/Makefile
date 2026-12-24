@@ -10,14 +10,6 @@
 # The name of the binary.
 NAME = SenCodeExtractor
 TARGET_DIR = bin
-BUILD_WITH_CLANG ?= 1
-
-ifeq ($(BUILD_WITH_CLANG), 1)
-	# clang build
-	CC  := clang
-	CXX := clang++
-	LD  := clang++
-endif
 
 # The type of binary, must be one of:
 #	APP:	Application
