@@ -15,7 +15,7 @@ accounts they name, and their posts, from open services. What it goes by is what
 (the Account relation, see below; a handle of the form `@user@host` or a domain).
 
 A person that has a name or a handle but none of those is **searched for** (the *hunt*): Bluesky, the Fediverse (Mastodon), GitHub, Wikidata and ORCID are asked by the name and the handle, the
-answers are scored against everything that the file says (the name, the handle, a link, the place, the company), and the best one is taken if it is clearly the one. Otherwise a **dialog** shows
+answers are scored against everything that the file says (the name, the handle, a link, the place, the company), and the best one is taken if it is clearly the one. An account (Bluesky, Mastodon, GitHub) that has nothing but the name in common with the file counts less than an entry of Wikidata, however many follow it. Otherwise a **dialog** shows
 the candidates with the score, and their photos, which come after the window, and the user chooses; with `--auto` nobody is there to ask, so a match is taken only if it is clearly the one (the file confirms it: a handle, a link, the ORCID iD, the place or the company), else nobody is taken and the summary says why. A name is a match only if at least two of its words fit ("Tobias Dam" is not "Tobias Whetton"; an initial fits the word that it begins). More than eight matches are said to be too many: the best
 eight are shown. Several matches can be checked (your ORCID record and your GitHub account are the same person): they are merged from the top of the list to the bottom (the rows can be dragged, or moved
 with Ctrl or Alt and the arrow keys, to say which one wins), and a value that the file has already, or that a match above has given, is never overwritten.

@@ -658,7 +658,7 @@ main()
 			wanted.name = "Gregor Rosenauer";
 			robin::HuntHit byName;
 			byName.service = "github"; byName.id = "grexe"; byName.name = "Gregor Rosenauer"; byName.url = "https://github.com/grexe";
-			CHECK(Hunter::Score(&byName, wanted) < 0.8f && byName.score > 0.6f);
+			CHECK(Hunter::Score(&byName, wanted) < 0.8f && byName.score > 0.5f);
 			robin::HuntHit other = byName;
 			other.name = "Gregor Poynton"; other.id = "gp";
 			CHECK(Hunter::Score(&other, wanted) < 0.4f);
@@ -685,6 +685,21 @@ main()
 			entry.service = "wikidata"; entry.id = entry.wikidata = "Q1"; entry.name = "Tobias Dam"; entry.orcid = "0000-0002-1111-2222";
 			whetton.service = "mastodon"; whetton.id = "tobiaswhetton@threads.net"; whetton.name = "Tobias Whetton"; whetton.description = "Hello"; whetton.avatarUrl = "https://a/b.png";
 			CHECK(Hunter::Score(&entry, dam) >= 0.9f && Hunter::Score(&whetton, dam) == 0);
+
+			// with nothing but the name, the entry of Wikidata comes before accounts that anybody can make, however complete and followed they are; an account that the file confirms stays in front
+			robin::PersonProfile ada;
+			ada.name = "Ada Lovelace";
+			robin::HuntHit source, account;
+			source.service = "wikidata"; source.id = source.wikidata = "Q7259"; source.name = "Ada Lovelace";
+			account.name = "Ada Lovelace"; account.description = "Hello"; account.avatarUrl = "https://a/b.png"; account.followers = 10000000;
+			Hunter::Score(&source, ada);
+			for (const char* service : {"bluesky", "mastodon", "github"}) {
+				account.service = service; account.id = "ada.example";
+				CHECK(Hunter::Score(&account, ada) < source.score);
+			}
+			ada.nick = "ada.example";
+			account.service = "bluesky";
+			CHECK(Hunter::Score(&account, ada) > source.score);
 
 			// a clear winner needs 0.8 and a gap of 0.25
 			std::vector<robin::HuntHit> ranked(2);

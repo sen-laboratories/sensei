@@ -25,6 +25,7 @@ const char* const kAcceptJson = "application/json";
 const long kHuntCacheSeconds = 24L * 3600;		// (an answer of a search is kept a day: the same person is looked at again and again while the file is edited)
 const size_t kMaxDetails = 5;					// (GitHub allows 60 requests an hour without a key: the details are asked for the best few)
 const size_t kMaxHits = 25;
+const float kNameOnlyAccount = 0.8f;			// (0.7 to 0.8 for a name that fits becomes 0.56 to 0.64, below the 0.7 of an entry of Wikidata)
 
 Json
 Parse(const std::string& text)
@@ -391,14 +392,18 @@ Hunter::Score(HuntHit* hit, const PersonProfile& wanted)
 	}
 
 	float score = 0.7f * nameSimilarity;
+	// whether something in the file, not only the name, says that this is the person
+	bool confirmed = false;
 
 	// the handle that the file has is the account: an exact one (also its server, or its domain) is as good as a link
 	const Handle handle = ParseHandle(wanted.nick);
 	if (handle.kind != Handle::kNone) {
 		const std::string id = Lower(hit->id);
 		const bool same = handle.kind == Handle::kFediverse ? id == Lower(handle.user + "@" + handle.host) : id == Lower(handle.user);
-		if (same)
+		if (same) {
 			score = std::max(score, 0.85f + 0.1f * nameSimilarity);
+			confirmed = true;
+		}
 	}
 
 	// a page that the file links to is the hit
@@ -409,19 +414,25 @@ Hunter::Score(HuntHit* hit, const PersonProfile& wanted)
 		bool linked = known.count(Comparable(hit->url)) != 0;
 		for (const std::string& link : hit->links)
 			linked = linked || known.count(Comparable(link)) != 0;
-		if (linked)
+		if (linked) {
 			score = std::max(score, 0.9f);
+			confirmed = true;
+		}
 	}
 
 	// the ORCID iD that the file has is the person: a hit that says the same iD (a Wikidata entry, an ORCID record, an account that names it) is as good as a link
-	if (!wanted.orcid.empty() && (hit->orcid == wanted.orcid || Contains(hit->description + " " + hit->homepage, wanted.orcid)))
+	if (!wanted.orcid.empty() && (hit->orcid == wanted.orcid || Contains(hit->description + " " + hit->homepage, wanted.orcid))) {
 		score = std::max(score, 0.9f);
+		confirmed = true;
+	}
 
 	// what else the file says (the place, the company, the job) fits what the hit says about itself
 	const std::string about = hit->description + " " + hit->location + " " + hit->company + " " + hit->jobTitle;
 	for (const std::string* filter : {&wanted.location, &wanted.company, &wanted.jobTitle}) {
-		if (score > 0 && Contains(about, *filter))
+		if (score > 0 && Contains(about, *filter)) {
 			score += 0.06f;
+			confirmed = true;
+		}
 	}
 	// (a hit that is well known and complete is a little more likely to be the one)
 	if (score > 0) {
@@ -432,6 +443,10 @@ Hunter::Score(HuntHit* hit, const PersonProfile& wanted)
 		if (!hit->description.empty())
 			score += 0.03f;
 	}
+	// An account is made by anyone, under any name; an entry of Wikidata is about somebody of note and has sources. With nothing but the name, an account counts less, however many follow it
+	// ("Ada Lovelace"). One that the file confirms is the person's own and keeps its score.
+	if (!confirmed && (hit->service == "bluesky" || hit->service == "mastodon" || hit->service == "github"))
+		score *= kNameOnlyAccount;
 	hit->score = std::min(1.0f, score);
 	return hit->score;
 }
